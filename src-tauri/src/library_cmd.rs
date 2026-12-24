@@ -65,6 +65,12 @@ pub async fn library_refresh_library() -> std::result::Result<(), String> {
     rescan_library(true).into_string_result()
 }
 
+/// Get the titles written in the open dictionaries, by profile id, without those that have none
+#[command]
+pub async fn library_get_header_titles() -> std::result::Result<std::collections::HashMap<ProfileId, String>, String> {
+    with_read_access(|app| Ok(app.get_header_titles())).into_string_result()
+}
+
 /// Get group for a given group_id
 #[command]
 pub async fn library_get_group(group_id: ProfileId) -> std::result::Result<serde_json::Value, String> {

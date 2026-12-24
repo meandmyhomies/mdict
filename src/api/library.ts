@@ -56,6 +56,19 @@ export const getProfile = async (groupId: number, profileId: number): Promise<Md
 };
 
 /**
+ * Get the titles written in the open dictionaries, by profile id, without those that have none
+ */
+export const getHeaderTitles = async (): Promise<Record<number, string>> => {
+  const titles: Record<number, string> = await invoke('library_get_header_titles');
+  // Titles are stored as HTML, often escaped twice (&amp;)
+  const parser = new DOMParser();
+  const entries = Object.entries(titles)
+    .map(([id, title]) => [id, parser.parseFromString(title, 'text/html').body.textContent?.trim()])
+    .filter(([, title]) => title);
+  return Object.fromEntries(entries);
+};
+
+/**
  * List all groups
  */
 export const listGroups = async (): Promise<MdxProfile[]> => {

@@ -99,6 +99,8 @@ async function loadPagesInParallel(
 interface SearchState {
   // Current displayed entry
   currentProfile: MdxProfile | null;
+  // Titles written in the open dictionaries, by profile id; missing for those that have none
+  headerTitles: Record<number, string>;
     
   // Current search state
   searchTerm: string;
@@ -146,6 +148,7 @@ export const useSearchStore = create<SearchState>()(
         searchTerm: '',
         searchMode: 'index',
         currentProfile: null,
+        headerTitles: {},
         totalCount: 0,
         currentIndex: -1,
         entryCacheVersion: 0,
@@ -161,6 +164,7 @@ export const useSearchStore = create<SearchState>()(
             const currentProfile = await libraryAPI.getMainDbProfile();
             set({
               currentProfile: currentProfile,
+              headerTitles: await libraryAPI.getHeaderTitles(),
               entryCacheVersion: get().entryCacheVersion + 1,              
             });
           } catch (error) {
@@ -174,7 +178,7 @@ export const useSearchStore = create<SearchState>()(
         // The set of open dictionaries changed: update the profile and repeat the current search
         reload: async () => {
           const currentProfile = await libraryAPI.getMainDbProfile();
-          set({ currentProfile });
+          set({ currentProfile, headerTitles: await libraryAPI.getHeaderTitles() });
           const { searchTerm, performSearch } = get();
           if (searchTerm) await performSearch(searchTerm);
         },

@@ -65,6 +65,7 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
   
   // State
   const [currentMdxGroupIndexes, setCurrentMdxGroupIndexes] = useState<MdxGroupIndex[]>([]);
+  const [activeTabId, setActiveTabId] = useState('');
   const [profileMenuAnchorEl, setProfileMenuAnchorEl] = useState<HTMLElement | null>(null);
   const [inPageSearchTerm, setInPageSearchTerm] = useState('');
   const [highlight, setHighlight] = useState('');
@@ -74,6 +75,7 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
   const [hasPrevMatchAvailable, setHasPrevMatchAvailable] = useState(false);
   
   const dbProfile = useSearchStore((state) => state.currentProfile);
+  const headerTitles = useSearchStore((state) => state.headerTitles);
   const toggleFavorite = useFavoritesStore((state) => state.toggleFavorite);
   const checkIsFavorited = useFavoritesStore((state) => state.isFavorited);
   
@@ -177,7 +179,8 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
     return () => window.removeEventListener(HIGHLIGHT_CHANGED_EVENT, updateMatchNavigationStates);
   }, [updateMatchNavigationStates]);
 
-  const handleTabChange = useCallback((_tabId: string, _tabItem: any) => {
+  const handleTabChange = useCallback((tabId: string, _tabItem: any) => {
+    setActiveTabId(tabId);
     // Update match navigation states when tab changes
     setTimeout(() => {
       updateMatchNavigationStates();
@@ -269,6 +272,10 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
     }
     return undefined;
   }, [dbProfile]);
+
+  // Title of the dictionary shown: the one written in it, else the name of its file
+  const dictFileName = getProfile(Number(activeTabId))?.title ?? '';
+  const dictTitle = headerTitles[Number(activeTabId)] ?? dictFileName;
 
   // Create tabs from currentMdxGroupIndexes
   const tabs = useMemo(() => {
@@ -389,6 +396,19 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
       {/* Top toolbar */}
       <IonHeader className="ion-no-border">
         <IonToolbar style={{ '--min-height': '40px' }}>
+          <div
+            data-testid="dictionary-title"
+            title={dictTitle === dictFileName ? dictTitle : `${dictTitle}\n${dictFileName}.mdx`}
+            style={{
+              padding: '0 12px',
+              fontWeight: 600,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {dictTitle}
+          </div>
           <IonButtons slot="end" style={{ gap: '4px' }}>
             {/* In-page search; the match buttons take their space from the search bar, so nothing moves while typing */}
             <div style={{ width: '290px', display: 'flex', alignItems: 'center' }}>

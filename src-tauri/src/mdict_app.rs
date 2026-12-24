@@ -597,6 +597,16 @@ impl MdictApp {
     }
 
 
+    /// The titles written in the open dictionaries, without those that have none
+    pub fn get_header_titles(&self) -> HashMap<ProfileId, String> {
+        let dbs: Vec<&MdxDb> = match &self.main_db {
+            Some(DbType::MdxDb(db)) => vec![db],
+            Some(DbType::MdxDbGroup(group)) => group.mdx_dbs.values().collect(),
+            None => vec![],
+        };
+        dbs.into_iter().filter_map(|db| Some((db.profile.profile_id, db.get_header_title()?))).collect()
+    }
+
     /// Get entries starting from a specific index
     /// Unified method that works for both single dictionary and group modes
     /// Returns Vec of (keyword, entry_count)
@@ -824,6 +834,18 @@ fn mdict_app() -> Result<&'static RwLock<MdictApp>> {
     get_mdict_app()
 }
 
+/// Turn a panic, for instance of the dictionary reader on unusual content, into an error. If it left
+/// an access function below, the lock would stay poisoned and nothing would work until a restart.
+pub fn guarded<R>(operation: impl FnOnce() -> Result<R>) -> Result<R> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(operation)).unwrap_or_else(|panic| {
+        let message = panic.downcast_ref::<String>().map(String::as_str)
+            .or_else(|| panic.downcast_ref::<&str>().copied())
+            .unwrap_or("unknown");
+        log::error!("Recovered from a panic: {}", message);
+        Err(ZdbError::invalid_data_format(format!("Internal error: {}", message)))
+    })
+}
+
 /// 简化的模板方法：统一处理读操作的访问模式
 pub fn with_read_access<F, R>(operation: F) -> Result<R>
 where
@@ -832,7 +854,7 @@ where
     let app_lock = mdict_app()?;
     let app = app_lock.read()
         .map_err(|_| ZdbError::invalid_parameter("无法获取MdictApp读锁".to_string()))?;
-    operation(&app)
+    guarded(|| operation(&app))
 }
 
 /// 简化的模板方法：统一处理写操作的访问模式
@@ -843,7 +865,7 @@ where
     let app_lock = mdict_app()?;
     let mut app = app_lock.write()
         .map_err(|_| ZdbError::invalid_parameter("无法获取MdictApp写锁".to_string()))?;
-    operation(&mut app)
+    guarded(|| operation(&mut app))
 }
 
 /// 简化的模板方法：统一处理配置相关的读操作
@@ -854,7 +876,7 @@ where
     let app_lock = mdict_app()?;
     let app = app_lock.read()
         .map_err(|_| ZdbError::invalid_parameter("无法获取MdictApp读锁".to_string()))?;
-    operation(&app.config)
+    guarded(|| operation(&app.config))
 }
 
 /// 简化的模板方法：统一处理配置相关的写操作
@@ -865,7 +887,7 @@ where
     let app_lock = mdict_app()?;
     let mut app = app_lock.write()
         .map_err(|_| ZdbError::invalid_parameter("无法获取MdictApp写锁".to_string()))?;
-    operation(&mut app.config)
+    guarded(|| operation(&mut app.config))
 }
 
 /// 简化的模板方法：统一处理库管理器相关的读操作
@@ -876,7 +898,7 @@ where
     let app_lock = mdict_app()?;
     let app = app_lock.read()
         .map_err(|_| ZdbError::invalid_parameter("无法获取MdictApp读锁".to_string()))?;
-    operation(&app.library_manager)
+    guarded(|| operation(&app.library_manager))
 }
 
 /// 简化的模板方法：统一处理库管理器相关的写操作
@@ -887,7 +909,7 @@ where
     let app_lock = mdict_app()?;
     let mut app = app_lock.write()
         .map_err(|_| ZdbError::invalid_parameter("无法获取MdictApp写锁".to_string()))?;
-    operation(&mut app.library_manager)
+    guarded(|| operation(&mut app.library_manager))
 }
 
 /// 简化的模板方法：统一处理历史记录相关的读操作
@@ -898,7 +920,7 @@ where
     let app_lock = mdict_app()?;
     let app = app_lock.read()
         .map_err(|_| ZdbError::invalid_parameter("无法获取MdictApp读锁".to_string()))?;
-    operation(&app.history_manager)
+    guarded(|| operation(&app.history_manager))
 }
 
 /// 简化的模板方法：统一处理历史记录相关的写操作
@@ -909,7 +931,7 @@ where
     let app_lock = mdict_app()?;
     let mut app = app_lock.write()
         .map_err(|_| ZdbError::invalid_parameter("无法获取MdictApp写锁".to_string()))?;
-    operation(&mut app.history_manager)
+    guarded(|| operation(&mut app.history_manager))
 }
 
 /// 简化的模板方法：统一处理收藏相关的读操作
@@ -920,7 +942,7 @@ where
     let app_lock = mdict_app()?;
     let app = app_lock.read()
         .map_err(|_| ZdbError::invalid_parameter("无法获取MdictApp读锁".to_string()))?;
-    operation(&app.favorites_manager)
+    guarded(|| operation(&app.favorites_manager))
 }
 
 /// 简化的模板方法：统一处理收藏相关的写操作
@@ -931,5 +953,5 @@ where
     let app_lock = mdict_app()?;
     let mut app = app_lock.write()
         .map_err(|_| ZdbError::invalid_parameter("无法获取MdictApp写锁".to_string()))?;
-    operation(&mut app.favorites_manager)
+    guarded(|| operation(&mut app.favorites_manager))
 }

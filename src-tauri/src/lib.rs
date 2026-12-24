@@ -118,6 +118,7 @@ macro_rules! generate_all_commands_handler {
             library_rename_dict_group,
             library_refresh_library,
             library_get_group,
+            library_get_header_titles,
             library_get_profile,
             library_list_groups,
             library_update_profile_disabled_status,

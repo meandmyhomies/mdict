@@ -38,6 +38,14 @@ impl MdxDb {
         &self.mdx_reader.db_name
     }
 
+    /// The title written in the dictionary itself. None if it is empty or still the placeholder of
+    /// MdxBuilder, "Title (No HTML code allowed)".
+    pub fn get_header_title(&self) -> Option<String> {
+        let title = self.mdx_reader.content_db.meta.db_info.title.trim();
+        let missing = title.is_empty() || title.eq_ignore_ascii_case("Title (No HTML code allowed)");
+        (!missing).then(|| title.to_string())
+    }
+
     pub fn get_description(&self) -> String{
         self.mdx_reader.content_db.meta.db_info.description.clone()
     }
@@ -87,7 +95,7 @@ impl MdxDb {
     /// Like `find_index`, for searching several dictionaries: one that cannot be read counts as
     /// having no match, so that it does not hide the results of the others.
     pub fn find_index_or_skip(&mut self, key: &str, prefix_match: bool, partial_match: bool, best_match: bool) -> Option<MdxIndex> {
-        self.find_index(key, prefix_match, partial_match, best_match).unwrap_or_else(|e| {
+        crate::mdict_app::guarded(|| self.find_index(key, prefix_match, partial_match, best_match)).unwrap_or_else(|e| {
             log::warn!("Skipped a dictionary that cannot be searched: {}: {}", self.profile.url, e);
             None
         })
