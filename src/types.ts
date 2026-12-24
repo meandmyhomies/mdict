@@ -50,7 +50,7 @@ export interface MdxOptions {
 }
 
 // Library view types
-export type LibraryViewMode = 'databases' | 'groups';
+export type LibraryViewMode = 'databases' | 'groups' | 'folders';
 
 // Search result types
 export interface SearchResultEntry {

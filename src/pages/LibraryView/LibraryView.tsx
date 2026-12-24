@@ -23,13 +23,15 @@ import { LibraryViewMode, MdxProfile } from '../../types';
 import { ProfileListView } from './ProfileListView';
 import { GroupListView } from './GroupListView';
 import { GroupEditView } from './GroupEditView';
-import { useLibraryStore } from '../../store';
+import { FolderListView } from './FolderListView';
+import { useLibraryStore, useSearchStore, useSettingsStore } from '../../store';
+import { selectDirectories } from '../../api/config';
 
 /**
  * LibraryView - Combined Component
  * 
- * Library management page with databases and groups views.
- * Handles view mode switching, group management, and library refresh.
+ * Library management page with databases, groups and folders views.
+ * Handles view mode switching, group and folder management, and library refresh.
  */
 
 export interface LibraryViewProps {
@@ -69,6 +71,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const {loading} = useLibraryStore();
   const {refreshLibrary, createGroup} = useLibraryStore();
   const {getGroup} = useLibraryStore();
+  const folders = useSettingsStore(state => state.globalSettings.extraLibSearchPaths);
+  const setFolders = useSettingsStore(state => state.setExtraLibSearchPaths);
+  const initSearch = useSearchStore(state => state.init);
 
   const [error, setError] = useState<string | null>(null);
   const [selectedGroup, setSelectedGroup] = useState<MdxProfile | null>(null);
@@ -120,6 +125,32 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     }
   }, [createGroup, t]);
     
+  // Rescan the folders; the search view holds results of the old library, so reset it
+  const handleRefresh = useCallback(async () => {
+    await refreshLibrary();
+    await initSearch();
+  }, [refreshLibrary, initSearch]);
+
+  const handleAddFolders = useCallback(async () => {
+    try {
+      const paths = [...folders];
+      for (const path of await selectDirectories(t('Add folders'))) {
+        if (!paths.some(p => p.toLowerCase() === path.toLowerCase())) paths.push(path);
+      }
+      if (paths.length > folders.length) {
+        await setFolders(paths);
+        await handleRefresh();
+      }
+    } catch (err) {
+      console.error('Failed to add dictionary folders:', err);
+    }
+  }, [folders, setFolders, handleRefresh, t]);
+
+  const handleRemoveFolder = useCallback(async (folder: string) => {
+    await setFolders(folders.filter(p => p !== folder));
+    await handleRefresh();
+  }, [folders, setFolders, handleRefresh]);
+
   // Cleanup timeout on unmount
   useEffect(() => {
     return () => {
@@ -147,7 +178,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         <IonToolbar>
           <IonTitle>{t('Dictionary Management')}</IonTitle>
           <IonButtons slot="end">
-            <IonButton onClick={refreshLibrary} disabled={loading}>
+            <IonButton onClick={handleRefresh} disabled={loading}>
               {loading ? (
                 <IonSpinner name="crescent" />
               ) : (
@@ -156,6 +187,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             </IonButton>
             {viewMode === 'groups' && (
               <IonButton onClick={handleCreateGroup}>
+                <IonIcon slot="icon-only" icon={addOutline} />
+              </IonButton>
+            )}
+            {viewMode === 'folders' && (
+              <IonButton onClick={handleAddFolders} disabled={loading} aria-label={t('Add folders')} title={t('Add folders')}>
                 <IonIcon slot="icon-only" icon={addOutline} />
               </IonButton>
             )}
@@ -171,7 +207,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             <SegmentControl
               options={[
                 { value: 'databases', label: t('Databases') },
-                { value: 'groups', label: t('Groups') }
+                { value: 'groups', label: t('Groups') },
+                { value: 'folders', label: t('Folders') }
               ]}
               value={viewMode}
               onChange={setViewMode}
@@ -196,6 +233,13 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 parentGroupId={1}
                 onSelectProfile={onSelectLibrary}
                 isEditMode={false}
+              />
+            ) : viewMode === 'folders' ? (
+              <FolderListView
+                folders={folders}
+                disabled={loading}
+                onAdd={handleAddFolders}
+                onRemove={handleRemoveFolder}
               />
             ) : (
               <GroupListView
