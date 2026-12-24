@@ -231,13 +231,21 @@ pub fn run() {
         // Windows: use "http" scheme
         // Non-Windows (macOS, Linux): use "mdx" scheme
         .register_asynchronous_uri_scheme_protocol(
+            // Dev: the page comes from the dev server at http://localhost:1420, so "http" is hooked.
+            // Release: the page comes from http://tauri.localhost. Dictionary content must have the same
+            // origin (the frontend reaches into the entry iframes), so "tauri" is served here, page included.
             #[cfg(target_os = "windows")]
-            "http",
+            if tauri::is_dev() { "http" } else { "tauri" },
             #[cfg(not(target_os = "windows"))]
             "mdx",
-            |_app, request, responder| {
+            |ctx, request, responder| {
+                let app = ctx.app_handle().clone();
                 tauri::async_runtime::spawn(async move {
-                    let uri = request.uri().to_string();
+                    // On Windows wry reports http://tauri.localhost/... as tauri://localhost/...
+                    let mut uri = request.uri().to_string();
+                    if let Some(rest) = uri.strip_prefix("tauri://localhost") {
+                        uri = format!("http://tauri.localhost{}", rest);
+                    }
                     
                     // Check if the request matches the configured base_url
                     // Only handle requests that start with base_url, otherwise let webview handle them
@@ -249,11 +257,19 @@ pub fn run() {
                         if uri.contains("/service/") {
                             debug!("Request does not match base_url, skipping: {}", uri);
                         }
+                        if request.uri().scheme_str() == Some("tauri") {
+                            // The app's own page and scripts
+                            let response = match app.asset_resolver().get(request.uri().path().to_string()) {
+                                Some(asset) => Response::builder().header("Content-Type", asset.mime_type).body(asset.bytes),
+                                None => Response::builder().status(StatusCode::NOT_FOUND).body(Vec::new()),
+                            };
+                            responder.respond(response.unwrap());
+                        }
                         return;
                     }
 
                     // Handle the request using our custom handler
-                    match request_handler::handle_request(&request, &base_url) {
+                    match request_handler::handle_request(&uri, &base_url) {
                         Ok(response) => responder.respond(response),
                         Err(err) => {
                             error!("Error in protocol handler: {}", err);

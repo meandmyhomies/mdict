@@ -1,6 +1,6 @@
 // 处理webview的URL请求
 use log::debug;
-use tauri::http::{Request, Response, StatusCode};
+use tauri::http::{Response, StatusCode};
 use url::Url;
 
 use crate::action_handlers::get_action_handler;
@@ -29,10 +29,9 @@ fn add_cors_headers(response: &mut Response<Vec<u8>>) {
     response.headers_mut().insert("Access-Control-Allow-Headers", "*".parse().unwrap());
 }
 
-pub fn handle_request(request: &Request<Vec<u8>>, base_url: &str) -> std::result::Result<Response<Vec<u8>>, Box<dyn std::error::Error>> {
-    let uri = request.uri().to_string();
+pub fn handle_request(uri: &str, base_url: &str) -> std::result::Result<Response<Vec<u8>>, Box<dyn std::error::Error>> {
     debug!("Handling request: {}", uri);
-    match handle_mdx_url(&uri, base_url) {
+    match handle_mdx_url(uri, base_url) {
         Ok(mut response) => {
             // 统一添加 CORS headers
             add_cors_headers(&mut response);
