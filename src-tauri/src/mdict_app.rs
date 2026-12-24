@@ -136,7 +136,7 @@ impl MdictApp {
         
         // 自动扫描词典目录变化
         let all_search_paths = [lib_search_paths.clone(), config.extra_lib_search_paths()].concat();
-        library_manager.refresh_library(&all_search_paths)?;
+        library_manager.refresh_library(&all_search_paths, &mut || {})?;
         library_manager.save_library()?;
         
         // Initialize unified database connection with mdict.db
@@ -297,7 +297,9 @@ impl MdictApp {
         if profile_id != INVALID_PROFILE_ID {
             let profile = self.library_manager.find_profile(profile_id).ok_or_else(|| ZdbError::invalid_parameter(format!("Profile {} not found", profile_id)))?;
             if profile.is_group() {
-                let db = MdxDbGroup::new(&profile, &self.data_home_dir).map_err(|e| ZdbError::invalid_data_format(format!("Failed to open group database: {}: {}", profile_id, e)))?;
+                let app_handle = self.app_handle.clone();
+                let on_progress = |done, total| Self::emit_library_progress(&app_handle, "open", done, total);
+                let db = MdxDbGroup::new(&profile, &self.data_home_dir, on_progress).map_err(|e| ZdbError::invalid_data_format(format!("Failed to open group database: {}: {}", profile_id, e)))?;
                 self.main_db = Some(DbType::MdxDbGroup(db));
             } else {
                 let db = MdxDb::new(&profile, &self.data_home_dir).map_err(|e| ZdbError::invalid_data_format(format!("Failed to open database: {}: {}", profile_id, e)))?;
@@ -482,11 +484,21 @@ impl MdictApp {
         Ok([self.lib_search_paths.clone(), self.config.extra_lib_search_paths()].concat())
     }
 
+    /// Tell the library page how far a rescan has come. `total` is 0 while it is not known yet.
+    fn emit_library_progress(app_handle: &tauri::AppHandle, stage: &str, current: usize, total: usize) {
+        let _ = app_handle.emit("library-progress", serde_json::json!({ "stage": stage, "current": current, "total": total }));
+    }
+
     /// Rescan all dictionary folders, then reopen the current dictionary or group so that
     /// searches see the change. Falls back to the default group if the current one is gone.
     pub fn refresh_library(&mut self) -> Result<()> {
         let search_paths = self.get_lib_search_paths()?;
-        self.library_manager.refresh_library(&search_paths)?;
+        let app_handle = self.app_handle.clone();
+        let mut found = 0;
+        self.library_manager.refresh_library(&search_paths, &mut || {
+            found += 1;
+            Self::emit_library_progress(&app_handle, "scan", found, 0);
+        })?;
         self.library_manager.save_library()?;
         let current = self.get_current_main_profile_id()?;
         let target = if self.library_manager.find_profile(current).is_some() { current } else { DEFAULT_GROUP_ID };

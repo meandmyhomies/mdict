@@ -12,7 +12,6 @@ import {
   IonSegmentButton,
   IonLabel,
   IonAlert,
-  IonSpinner,
 } from '@ionic/react';
 import {
   refreshOutline,
@@ -24,6 +23,7 @@ import { ProfileListView } from './ProfileListView';
 import { GroupListView } from './GroupListView';
 import { GroupEditView } from './GroupEditView';
 import { FolderListView } from './FolderListView';
+import { LibraryProgress } from './LibraryProgress';
 import { useLibraryStore, useSearchStore, useSettingsStore } from '../../store';
 import { selectDirectories } from '../../api/config';
 
@@ -178,13 +178,13 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         <IonToolbar>
           <IonTitle>{t('Dictionary Management')}</IonTitle>
           <IonButtons slot="end">
-            <IonButton onClick={handleRefresh} disabled={loading}>
-              {loading ? (
-                <IonSpinner name="crescent" />
-              ) : (
+            {loading ? (
+              <LibraryProgress />
+            ) : (
+              <IonButton onClick={handleRefresh}>
                 <IonIcon slot="icon-only" icon={refreshOutline} />
-              )}
-            </IonButton>
+              </IonButton>
+            )}
             {viewMode === 'groups' && (
               <IonButton onClick={handleCreateGroup}>
                 <IonIcon slot="icon-only" icon={addOutline} />

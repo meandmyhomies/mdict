@@ -19,6 +19,8 @@
   "Not set": "未设置",
   "Data File Directory": "数据文件目录",
   "Folders": "文件夹",
+  "Finding dictionaries": "正在查找词典",
+  "Opening {{total}} dictionaries": "正在打开 {{total}} 部词典",
   "Add folders": "添加文件夹",
   "Add the folders that contain your dictionaries. Subfolders are included.": "请添加存放词典的文件夹，子文件夹会一并扫描。",
   "Remove folder": "移除文件夹",

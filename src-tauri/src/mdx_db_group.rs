@@ -18,15 +18,19 @@ pub struct MdxDbGroup {
 }
 
 impl MdxDbGroup {
-    pub fn new(profile: &MdxProfile, device_id: &str) -> Result<Self> {
+    /// `on_progress` is called with (opened so far, total) before each dictionary is opened.
+    /// A dictionary that cannot be opened is skipped, so it does not make the others unavailable.
+    pub fn new(profile: &MdxProfile, device_id: &str, on_progress: impl Fn(usize, usize)) -> Result<Self> {
         if !profile.as_union || profile.get_profiles().is_none() {
             return Err(ZdbError::invalid_parameter("Not a union group or no sub profiles"));
         }
         let mut mdx_dbs = HashMap::new();
-        for profile in profile.get_profiles().unwrap().iter() {
-            if !profile.disabled {
-                let mdx_db = MdxDb::new(profile, device_id)?;
-                mdx_dbs.insert(profile.profile_id, mdx_db);
+        let enabled: Vec<_> = profile.get_profiles().unwrap().iter().filter(|p| !p.disabled).collect();
+        for (done, profile) in enabled.iter().enumerate() {
+            on_progress(done, enabled.len());
+            match MdxDb::new(profile, device_id) {
+                Ok(mdx_db) => { mdx_dbs.insert(profile.profile_id, mdx_db); }
+                Err(e) => log::warn!("Skipped a dictionary that cannot be opened: {}: {}", profile.url, e),
             }
         }
         Ok(Self { profile: profile.clone(), mdx_dbs })
