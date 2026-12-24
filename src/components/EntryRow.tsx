@@ -1,5 +1,6 @@
 import { IonItem, IonLabel, IonText } from "@ionic/react";
 import { SearchResultEntry } from "../types";
+import { useSearchStore } from "../store/useSearchStore";
 
 /**
  * EntryRow Component
@@ -16,6 +17,9 @@ interface EntryRowProps {
   }
   
   export const EntryRow: React.FC<EntryRowProps> = ({ index, item, isSelected, style, onClick }) => {
+    // Number of dictionaries searched; undefined when a single dictionary is open
+    const dictCount = useSearchStore((state) => state.currentProfile?.profiles?.filter((p) => !p.disabled).length);
+
     if (!item) {
       return (
         <div style={{ 
@@ -61,7 +65,7 @@ interface EntryRowProps {
                 fontSize: 'var(--ion-font-size-small)',
                 fontWeight: 'var(--ion-font-weight-regular)'
               }}>
-                ({item.entry_count})
+                ({item.entry_count}{dictCount ? `/${dictCount}` : ''})
               </span>
             )}
           </div>

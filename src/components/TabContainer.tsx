@@ -1,4 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, forwardRef, useImperativeHandle, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+import { IonIcon } from '@ionic/react';
+import { chevronBackOutline, chevronForwardOutline } from 'ionicons/icons';
 import './TabContainer.css';
 
 // Tab item definition
@@ -90,6 +93,7 @@ export const TabContainer = forwardRef<TabContainerRef, TabContainerProps>(({
   scrollSwitchDelay = 100,
   tabPosition = 'top'
 }, ref) => {
+  const { t } = useTranslation();
   // State for active tab with proper initialization
   const [currentActiveTabId, setCurrentActiveTabId] = useState<string>('');
   const isInitialized = useRef<boolean>(false);
@@ -105,6 +109,7 @@ export const TabContainer = forwardRef<TabContainerRef, TabContainerProps>(({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const tabListRef = useRef<HTMLDivElement>(null);
   
   // Scroll-to-switch state and refs
   const scrollTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -239,6 +244,22 @@ export const TabContainer = forwardRef<TabContainerRef, TabContainerProps>(({
   const handleTabClick = (tabId: string) => {
     handleTabActivation(tabId);
   };
+
+  // Previous/next buttons: skip disabled tabs and wrap around at both ends
+  const handleStep = (step: 1 | -1) => {
+    for (let i = 1; i < tabs.length; i++) {
+      const tab = tabs[(activeTabIndex + step * i + tabs.length * i) % tabs.length];
+      if (!tab.disabled) {
+        handleTabActivation(tab.id);
+        return;
+      }
+    }
+  };
+
+  // Keep the active tab in view, however it was activated
+  useEffect(() => {
+    tabListRef.current?.children[activeTabIndex]?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [activeTabIndex, tabs]);
 
   // Keyboard navigation for left/right arrow keys
   useEffect(() => {
@@ -391,9 +412,15 @@ export const TabContainer = forwardRef<TabContainerRef, TabContainerProps>(({
   }
 
   // Tab bar component
+  const stepButton = (step: 1 | -1, icon: string, label: string) => tabs.length > 1 && (
+    <button type="button" className="tab-step" title={label} aria-label={label} onClick={() => handleStep(step)}>
+      <IonIcon icon={icon} />
+    </button>
+  );
   const tabBar = (
     <div className={`tab-bar tab-bar-${tabPosition}`}>
-      <div className="tab-list">
+      {stepButton(-1, chevronBackOutline, t('Previous dictionary'))}
+      <div className="tab-list" ref={tabListRef}>
         {tabs.map((tabItem, index) => (
           <div
             key={tabItem.id}
@@ -427,6 +454,7 @@ export const TabContainer = forwardRef<TabContainerRef, TabContainerProps>(({
           </div>
         ))}
       </div>
+      {stepButton(1, chevronForwardOutline, t('Next dictionary'))}
     </div>
   );
 

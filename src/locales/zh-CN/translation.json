@@ -19,6 +19,8 @@
   "Not set": "未设置",
   "Data File Directory": "数据文件目录",
   "Folders": "文件夹",
+  "Previous dictionary": "上一部词典",
+  "Next dictionary": "下一部词典",
   "Finding dictionaries": "正在查找词典",
   "Opening {{total}} dictionaries": "正在打开 {{total}} 部词典",
   "Add folders": "添加文件夹",
