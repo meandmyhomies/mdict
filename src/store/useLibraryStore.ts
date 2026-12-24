@@ -19,6 +19,13 @@ import { MdxProfile } from '../types';
 import * as libraryAPI from '../api/library';
 import i18n from '../i18n/i18n';
 
+/** How far opening the library has come; null when it is not being scanned or opened */
+export interface LibraryProgressInfo {
+  stage: 'scan' | 'open';
+  current: number;
+  total: number;
+}
+
 interface LibraryState {
   // Current state
   groups: MdxProfile[];
@@ -26,6 +33,8 @@ interface LibraryState {
   // Loading and error state
   loading: boolean;
   error: string | null;
+  progress: LibraryProgressInfo | null;
+  setProgress: (progress: LibraryProgressInfo | null) => void;
   
   // Actions
   loadGroups: () => Promise<void>;
@@ -118,6 +127,8 @@ export const useLibraryStore = create<LibraryState>()(
         currentProfileId: null,
         loading: false,
         error: null,
+        progress: null,
+        setProgress: (progress) => set({ progress }),
 
         // Load groups
         loadGroups: withAsyncHandler(

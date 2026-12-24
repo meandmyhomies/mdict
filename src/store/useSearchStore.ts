@@ -129,6 +129,7 @@ interface SearchState {
   setError: (error: string | null) => void;
 
   init: () => Promise<void>;
+  reload: () => Promise<void>;
 }
 
 export const useSearchStore = create<SearchState>()(
@@ -170,6 +171,14 @@ export const useSearchStore = create<SearchState>()(
           }
         },
         
+        // The set of open dictionaries changed: update the profile and repeat the current search
+        reload: async () => {
+          const currentProfile = await libraryAPI.getMainDbProfile();
+          set({ currentProfile });
+          const { searchTerm, performSearch } = get();
+          if (searchTerm) await performSearch(searchTerm);
+        },
+
         clearSearchState: () => {
           set({
             searchTerm: '',

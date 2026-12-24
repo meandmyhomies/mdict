@@ -1,3 +1,5 @@
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import type { LibraryProgressInfo } from './store/useLibraryStore';
 import { useState, useEffect } from 'react';
 import { useTranslation, I18nextProvider } from 'react-i18next';
 import { useLibraryStore, useSearchStore, useSettingsStore } from './store';
@@ -62,6 +64,10 @@ const AppLoaderContent = () => {
   useEffect(() => {
     const initializeStores = async () => {
       try {
+        // Dictionaries are opened in the background. Listen before loading the stores,
+        // so that they are reloaded if that finishes after they were read.
+        await listenForLibraryProgress();
+
         setState(prev => ({ ...prev, isLoading: true, error: null }));
 
         // Determine base URL based on platform
@@ -166,5 +172,22 @@ function AppLoader() {
     </I18nextProvider>
   );
 }
+
+let libraryListener: Promise<UnlistenFn> | undefined;
+
+const listenForLibraryProgress = () =>
+  libraryListener ??= listen<LibraryProgressInfo | { stage: 'done' }>('library-progress', async ({ payload }) => {
+    if (payload.stage !== 'done') {
+      useLibraryStore.getState().setProgress(payload);
+      return;
+    }
+    useLibraryStore.getState().setProgress(null);
+    try {
+      await useLibraryStore.getState().loadGroups();
+      await useSearchStore.getState().reload();
+    } catch (error) {
+      console.error('Failed to reload the library:', error);
+    }
+  });
 
 export default AppLoader;

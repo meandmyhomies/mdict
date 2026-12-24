@@ -11,7 +11,8 @@ import * as searchAPI from '../api/search';
 import { LookupView, LookupViewRef } from '../features/LookupView';
 import { ContentView, ContentViewRef } from '../features/ContentView';
 import { parseMdxNavigationUrl, INVALID_PROFILE_ID, INVALID_ENTRY_NO } from '../utils/mdxUrlParser';
-import { useHistoryStore, useSearchStore, useSettingsStore } from '../store';
+import { useHistoryStore, useLibraryStore, useSearchStore, useSettingsStore } from '../store';
+import { LibraryProgress } from './LibraryView/LibraryProgress';
 
 /**
  * SearchView - Combined Component
@@ -44,6 +45,7 @@ export const SearchView = forwardRef<SearchViewRef, SearchViewProps>(({
   // Store hooks
   const currentProfile = useSearchStore((state) => state.currentProfile);
   const performSearch = useSearchStore((state) => state.performSearch);
+  const isLibraryLoading = useLibraryStore((state) => state.progress !== null);
   const addToHistoryAction = useHistoryStore((state) => state.addToHistory);
   const autoLookupSelection = useSettingsStore((state) => state.globalSettings.autoLookupSelection);
   
@@ -294,12 +296,16 @@ export const SearchView = forwardRef<SearchViewRef, SearchViewProps>(({
         <Allotment>
           {/* Left panel - LookupView */}
           <Allotment.Pane preferredSize={MIN_LEFT_WIDTH} minSize={MIN_LEFT_WIDTH} maxSize={MAX_LEFT_WIDTH}>
+            <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
               <LookupView
                 ref={lookupViewRef}
                 data-testid="lookup-view"
                 onIndexesSelected={handleIndexesSelect}
-                style={{ margin: '0 8px 0 8px', height: '100%', width: 'auto', display: 'flex', flexDirection: 'column' }}
+                style={{ margin: '0 8px 0 8px', flex: 1, minHeight: 0, width: 'auto', display: 'flex', flexDirection: 'column' }}
               />
+              {/* Dictionaries can be searched while the rest are still being opened */}
+              {isLibraryLoading && <LibraryProgress />}
+            </div>
           </Allotment.Pane>
 
           {/* Right panel - ContentView */}

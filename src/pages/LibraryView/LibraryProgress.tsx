@@ -1,13 +1,6 @@
-import { useEffect, useState } from 'react';
 import { IonSpinner } from '@ionic/react';
-import { listen } from '@tauri-apps/api/event';
 import { useTranslation } from 'react-i18next';
-
-interface Progress {
-  stage: 'scan' | 'open';
-  current: number;
-  total: number;
-}
+import { useLibraryStore } from '../../store';
 
 /**
  * Spinner shown while the library is busy. During a rescan the number inside is the count of
@@ -15,14 +8,7 @@ interface Progress {
  */
 export const LibraryProgress: React.FC = () => {
   const { t } = useTranslation();
-  const [progress, setProgress] = useState<Progress | null>(null);
-
-  useEffect(() => {
-    const unlisten = listen<Progress>('library-progress', event => setProgress(event.payload));
-    return () => {
-      unlisten.then(stop => stop());
-    };
-  }, []);
+  const progress = useLibraryStore(state => state.progress);
 
   return (
     <div role="status" style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '0 8px' }}>

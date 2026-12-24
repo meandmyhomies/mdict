@@ -1,5 +1,6 @@
 use std::path::Path;
 use std::sync::{RwLock, Arc, Mutex};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::collections::{HashMap, LinkedList};
 use once_cell::sync::OnceCell;
 use rusqlite::Connection;
@@ -132,12 +133,7 @@ impl MdictApp {
 
         // 加载词典列表
         let library_file_path = doc_dir.clone() + "/library.json";
-        let mut library_manager = LibraryManager::from_file(&library_file_path)?;
-        
-        // 自动扫描词典目录变化
-        let all_search_paths = [lib_search_paths.clone(), config.extra_lib_search_paths()].concat();
-        library_manager.refresh_library(&all_search_paths, &mut || {})?;
-        library_manager.save_library()?;
+        let library_manager = LibraryManager::from_file(&library_file_path)?;
         
         // Initialize unified database connection with mdict.db
         let mdict_db_path = format!("{}mdict.db", doc_dir);
@@ -178,9 +174,6 @@ impl MdictApp {
 
         // Load asset files into memory
         app.load_assets(app_handle)?;
-
-        // Auto-open last used profile or default group
-        log_if_err(&app.auto_open_startup_profile());
         Ok(app)
     }
 
@@ -290,29 +283,44 @@ impl MdictApp {
         Ok(())
     }
 
-    pub fn open_main_db(&mut self, profile_id: ProfileId) -> Result<()> {
-        self.main_db = None;
-        // Clear cached search results when switching databases
-        self.group_search_results.clear();
-        if profile_id != INVALID_PROFILE_ID {
-            let profile = self.library_manager.find_profile(profile_id).ok_or_else(|| ZdbError::invalid_parameter(format!("Profile {} not found", profile_id)))?;
-            if profile.is_group() {
-                let app_handle = self.app_handle.clone();
-                let on_progress = |done, total| Self::emit_library_progress(&app_handle, "open", done, total);
-                let db = MdxDbGroup::new(&profile, &self.data_home_dir, on_progress).map_err(|e| ZdbError::invalid_data_format(format!("Failed to open group database: {}: {}", profile_id, e)))?;
-                self.main_db = Some(DbType::MdxDbGroup(db));
-            } else {
-                let db = MdxDb::new(&profile, &self.data_home_dir).map_err(|e| ZdbError::invalid_data_format(format!("Failed to open database: {}: {}", profile_id, e)))?;
-                self.main_db = Some(DbType::MdxDb(db));
+    /// Make `profile_id` the current dictionary or group. For a group this only returns the
+    /// dictionaries that `open_group_members` has to open; searches work on those opened so far.
+    /// With `keep_open`, members of the current group that are already open stay open.
+    fn prepare_main_db(&mut self, profile_id: ProfileId, keep_open: bool) -> Result<PendingOpen> {
+        // From here on, a run that is still opening dictionaries for the previous choice is outdated
+        let run = OPEN_RUN.fetch_add(1, Ordering::SeqCst) + 1;
+        let mut previous = self.main_db.take();
+        let profile = self.library_manager.find_profile(profile_id).cloned()
+            .ok_or_else(|| ZdbError::invalid_parameter(format!("Profile {} not found", profile_id)))?;
+        let mut members = Vec::new();
+        if profile.is_group() {
+            let mut group = MdxDbGroup::empty(&profile).map_err(|e| ZdbError::invalid_data_format(format!("Failed to open group database: {}: {}", profile_id, e)))?;
+            let enabled = profile.get_profiles().into_iter().flatten().filter(|p| !p.disabled);
+            match &mut previous {
+                Some(DbType::MdxDbGroup(old)) if keep_open && old.profile.profile_id == profile_id => {
+                    for member in enabled {
+                        match old.mdx_dbs.remove(&member.profile_id) {
+                            Some(db) => { group.mdx_dbs.insert(member.profile_id, db); }
+                            None => members.push(member.clone()),
+                        }
+                    }
+                }
+                _ => {
+                    self.group_search_results.clear();
+                    members.extend(enabled.cloned());
+                }
             }
-        }else{
-            return Err(ZdbError::invalid_parameter(format!("Invalid profile ID: {}", profile_id)));
+            self.main_db = Some(DbType::MdxDbGroup(group));
+        } else {
+            self.group_search_results.clear();
+            let db = MdxDb::new(&profile, &self.data_home_dir).map_err(|e| ZdbError::invalid_data_format(format!("Failed to open database: {}: {}", profile_id, e)))?;
+            self.main_db = Some(DbType::MdxDb(db));
         }
         // Update last_main_profile_id in config
         self.config.set_config(ConfigSection::Global, ConfigKey::LastMainProfileId, profile_id)?;
         self.config.save()?;
-        
-        Ok(())
+
+        Ok(PendingOpen { run, members, to_close: ClosingDb(previous), device_id: self.data_home_dir.clone(), app_handle: self.app_handle.clone() })
     }
 
     /// Search for words in group mode and cache results
@@ -424,32 +432,10 @@ impl MdictApp {
     // NOTE: is_single_library_mode and is_group_mode methods have been moved to lib.rs
     // and are now computed from main_db_profile instead of being implemented here
 
-    /// Auto-open profile on startup based on configuration
-    fn auto_open_startup_profile(&mut self) -> Result<()> {
-        // Get last_main_profile_id from config
-        let mut last_profile_id: ProfileId = self.config.get_config_with_default(
-            ConfigSection::Global, 
-            ConfigKey::LastMainProfileId, 
-            INVALID_PROFILE_ID
-        );
-
-        if last_profile_id == INVALID_PROFILE_ID  {
-            last_profile_id = DEFAULT_GROUP_ID;
-        }
-        let profile= self.library_manager.find_profile(last_profile_id);
-        if profile.is_some() {
-            let profile= profile.unwrap(); 
-            if profile.is_group() && (profile.get_profiles().is_none() || profile.get_profiles().unwrap().is_empty()) {
-                last_profile_id = INVALID_PROFILE_ID;
-            }
-        }else{
-            last_profile_id = INVALID_PROFILE_ID;
-        }
-        
-        if last_profile_id != INVALID_PROFILE_ID {
-            self.open_main_db(last_profile_id)?;
-        }
-        Ok(())
+    /// The dictionary or group to open on startup: the last used one, else the default group
+    fn startup_profile_id(&self) -> ProfileId {
+        let last = self.config.get_config_with_default(ConfigSection::Global, ConfigKey::LastMainProfileId, INVALID_PROFILE_ID);
+        if self.library_manager.find_profile(last).is_some() { last } else { DEFAULT_GROUP_ID }
     }
 
     /// 结束应用
@@ -482,28 +468,6 @@ impl MdictApp {
     /// 获取库搜索路径
     pub fn get_lib_search_paths(&self) -> Result<Vec<String>> {
         Ok([self.lib_search_paths.clone(), self.config.extra_lib_search_paths()].concat())
-    }
-
-    /// Tell the library page how far a rescan has come. `total` is 0 while it is not known yet.
-    fn emit_library_progress(app_handle: &tauri::AppHandle, stage: &str, current: usize, total: usize) {
-        let _ = app_handle.emit("library-progress", serde_json::json!({ "stage": stage, "current": current, "total": total }));
-    }
-
-    /// Rescan all dictionary folders, then reopen the current dictionary or group so that
-    /// searches see the change. Falls back to the default group if the current one is gone.
-    pub fn refresh_library(&mut self) -> Result<()> {
-        let search_paths = self.get_lib_search_paths()?;
-        let app_handle = self.app_handle.clone();
-        let mut found = 0;
-        self.library_manager.refresh_library(&search_paths, &mut || {
-            found += 1;
-            Self::emit_library_progress(&app_handle, "scan", found, 0);
-        })?;
-        self.library_manager.save_library()?;
-        let current = self.get_current_main_profile_id()?;
-        let target = if self.library_manager.find_profile(current).is_some() { current } else { DEFAULT_GROUP_ID };
-        log_if_err(&self.open_main_db(target));
-        Ok(())
     }
 
     /// 添加库搜索路径
@@ -735,6 +699,97 @@ impl MdictApp {
     }
 }
 
+/// Incremented whenever another dictionary or group is opened, see `prepare_main_db`
+static OPEN_RUN: AtomicU64 = AtomicU64::new(0);
+
+struct ClosingDb(#[allow(dead_code)] Option<DbType>);
+
+// SAFETY: the `Rc`s inside a reader are created by that reader and never leave it, so a reader may
+// be moved to another thread as a whole. This one has already been removed from the app.
+unsafe impl Send for ClosingDb {}
+
+/// The dictionaries still to be opened for a group
+struct PendingOpen {
+    run: u64,
+    members: Vec<MdxProfile>,
+    /// What was open before. Closing many files on a network drive takes seconds, so this is
+    /// not done while the app is locked.
+    to_close: ClosingDb,
+    device_id: String,
+    app_handle: tauri::AppHandle,
+}
+
+/// Tell the frontend how far opening the library has come: stage "scan" (dictionaries found),
+/// "open" (dictionaries opened, of `total`) or "done".
+fn emit_library_progress(app_handle: &tauri::AppHandle, stage: &str, current: usize, total: usize) {
+    let _ = app_handle.emit("library-progress", serde_json::json!({ "stage": stage, "current": current, "total": total }));
+}
+
+/// Open the dictionaries of a group. The app is only locked for the moment it takes to add one,
+/// so the user can search and do everything else in the meantime.
+fn open_group_members(pending: PendingOpen) {
+    let PendingOpen { run, members, to_close, device_id, app_handle } = pending;
+    std::thread::spawn(move || drop(to_close));
+    let total = members.len();
+    let done = AtomicUsize::new(0);
+    if total > 0 {
+        emit_library_progress(&app_handle, "open", 0, total);
+    }
+    MdxDbGroup::open_each(&members, &device_id, |profile_id, mdx_db| {
+        let is_current = with_write_access(|app| {
+            // Checked under the lock: prepare_main_db changes it under the lock, too
+            let is_current = OPEN_RUN.load(Ordering::SeqCst) == run;
+            if let (true, Some(DbType::MdxDbGroup(group)), Some(mdx_db)) = (is_current, &mut app.main_db, mdx_db) {
+                group.mdx_dbs.insert(profile_id, mdx_db);
+            }
+            Ok(is_current)
+        }).unwrap_or(false);
+        if is_current {
+            emit_library_progress(&app_handle, "open", done.fetch_add(1, Ordering::SeqCst) + 1, total);
+        }
+        is_current
+    });
+    if OPEN_RUN.load(Ordering::SeqCst) == run {
+        emit_library_progress(&app_handle, "done", 0, 0);
+    }
+}
+
+/// Open a dictionary or group as the current one. Returns when all its dictionaries are open.
+pub fn open_main_db(profile_id: ProfileId, keep_open: bool) -> Result<()> {
+    open_group_members(with_write_access(|app| app.prepare_main_db(profile_id, keep_open))?);
+    Ok(())
+}
+
+/// Scan the dictionary folders and bring the library and the open group up to date.
+/// `reopen`: also reopen dictionaries that are open already, as their files may have changed.
+pub fn rescan_library(reopen: bool) -> Result<()> {
+    // One at a time: an older scan must not overwrite the result of a newer one
+    static SCANNING: Mutex<()> = Mutex::new(());
+    let _guard = SCANNING.lock().unwrap_or_else(|e| e.into_inner());
+
+    let (search_paths, app_handle) = with_read_access(|app| Ok((app.get_lib_search_paths()?, app.app_handle.clone())))?;
+    let mut found = 0;
+    let scanned = LibraryManager::scan_directories(&search_paths, &mut || {
+        found += 1;
+        if reopen {
+            emit_library_progress(&app_handle, "scan", found, 0);
+        }
+    })?;
+    let target = with_write_access(|app| {
+        let changed = app.library_manager.merge_scanned(&scanned);
+        if changed {
+            app.library_manager.save_library()?;
+        }
+        let current = app.get_current_main_profile_id()?;
+        let target = if app.library_manager.find_profile(current).is_some() { current } else { DEFAULT_GROUP_ID };
+        Ok((changed || reopen).then_some(target))
+    })?;
+    match target {
+        Some(target) => open_main_db(target, !reopen),
+        None => Ok(()),
+    }
+}
+
 /// 全局MdictApp实例
 static GLOBAL_MDICT_APP: OnceCell<RwLock<MdictApp>> = OnceCell::new();
 
@@ -746,6 +801,16 @@ pub fn init_mdict_app<P: AsRef<Path>>(app_home_dir: P, extra_search_paths: Vec<S
     GLOBAL_MDICT_APP.set(app_lock)
         .map_err(|_| ZdbError::invalid_parameter("全局MdictApp已经初始化".to_string()))?;
     
+    // Open the saved library in the background, then look for new and removed dictionaries
+    let pending = with_write_access(|app| app.prepare_main_db(app.startup_profile_id(), false));
+    std::thread::spawn(move || {
+        match pending {
+            Ok(pending) => open_group_members(pending),
+            Err(e) => log::error!("Failed to open the last used dictionary: {}", e),
+        }
+        log_if_err(&rescan_library(false));
+    });
+
     Ok(())
 }
 

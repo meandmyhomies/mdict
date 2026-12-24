@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use tauri::command;
 
 use crate::error::{IntoStringResult, ZdbError};
+use crate::mdict_app::{open_main_db, rescan_library};
 use crate::mdict_app::{with_read_access, with_write_access};
 use crate::mdx_profile::ProfileId;
 
@@ -61,9 +62,7 @@ pub async fn library_rename_dict_group(group_id: ProfileId, new_name: String) ->
 /// Scan dictionary directory
 #[command]
 pub async fn library_refresh_library() -> std::result::Result<(), String> {
-    with_write_access(|app| {
-        app.refresh_library()
-    }).into_string_result()
+    rescan_library(true).into_string_result()
 }
 
 /// Get group for a given group_id
@@ -172,7 +171,7 @@ pub async fn library_adjust_group_order(group_id: ProfileId, new_index: usize) -
 /// Open main database with the given profile
 #[command]
 pub async fn library_open_main_database(profile_id: ProfileId) -> std::result::Result<(), String> {
-    with_write_access(|app| app.open_main_db(profile_id)).into_string_result()
+    open_main_db(profile_id, false).into_string_result()
 }
 
 /// Get current main profile ID

@@ -206,7 +206,7 @@ impl LibraryManager {
     // scan the directory url to find all "*.mdx" files recursively
     // create a new mdx_group with profile_id is DEFAULT_GROUP_ID, and generate every mdx file into a MdxProfile, and add it to this mdx_group object
     // `on_found` is called for every dictionary found
-    pub fn scan_dir(&self, dir_url: &Url, on_found: &mut dyn FnMut()) -> std::result::Result<MdxProfile, ZdbError> {
+    pub fn scan_dir(dir_url: &Url, on_found: &mut dyn FnMut()) -> std::result::Result<MdxProfile, ZdbError> {
         let mut mdx_group = MdxProfile::new_group("Scanned".to_string(), DEFAULT_GROUP_ID);
         // Match .mdx files (case-insensitive) that don't start with a dot
         let pattern = Regex::new(r"(?i)^[^.].*\.mdx$").map_err(|e| ZdbError::invalid_parameter(format!("Regex pattern error: {}", e)))?;
@@ -231,14 +231,14 @@ impl LibraryManager {
         for file_path in files {
             let mdx_file_url = replace_url_path(&base_url, &file_path)?;
             let mut mdx_profile= MdxProfile::new(mdx_file_url.to_string(), mdx_profile::INVALID_PROFILE_ID, false);
-            mdx_profile.options = self.default_mdx_options.clone();
+            mdx_profile.options = MdxOptions::default();
             mdx_group.replace_profile(&mdx_profile, temp_id);
             temp_id += 1;
         }
         Ok(mdx_group)
     }
     /// 扫描词典目录并更新MDX管理器
-    pub fn scan_directories(&self, search_paths: &[String], on_found: &mut dyn FnMut()) -> Result<MdxProfile> {
+    pub fn scan_directories(search_paths: &[String], on_found: &mut dyn FnMut()) -> Result<MdxProfile> {
         let mut mdx_group = MdxProfile::new_group("Scanned Directories".to_string(), DEFAULT_GROUP_ID);
         let mut seen = std::collections::HashSet::new();
         for search_path in search_paths {
@@ -246,7 +246,7 @@ impl LibraryManager {
                 log::warn!("Skipped invalid folder path: {}", search_path);
                 continue;
             };
-            let new_group = self.scan_dir(&url, on_found)?;
+            let new_group = Self::scan_dir(&url, on_found)?;
             if let Some(new_profiles) = new_group.profiles {
                 if mdx_group.profiles.is_none() {
                     mdx_group.profiles = Some(LinkedList::new());
@@ -297,9 +297,13 @@ impl LibraryManager {
         }
     }
 
-    pub fn refresh_library(&mut self, search_paths:&[String], on_found: &mut dyn FnMut())->Result<()> {
-        let new_group = self.scan_directories(search_paths, on_found)?;
-        
+    /// Update all groups to the result of `scan_directories`. Returns whether anything changed.
+    pub fn merge_scanned(&mut self, new_group: &MdxProfile) -> bool {
+        let urls = |groups: &LinkedList<MdxProfile>| -> Vec<Vec<String>> {
+            groups.iter().map(|g| g.profiles.iter().flatten().map(|p| p.url.clone()).collect()).collect()
+        };
+        let before = urls(&self.mdx_groups);
+
         // Get the next available ID before we start modifying groups
         let mut next_id = self.get_next_profile_id();
         
@@ -307,7 +311,7 @@ impl LibraryManager {
         let mut updated_groups = LinkedList::new();
         while let Some(mut group) = self.mdx_groups.pop_front() {
             log::info!("group id: {}, title: {}", group.profile_id, group.title);
-            self.merge_profiles_by_url(&mut group, &new_group, &mut next_id);
+            self.merge_profiles_by_url(&mut group, new_group, &mut next_id);
             updated_groups.push_back(group);
         }
         self.mdx_groups = updated_groups;
@@ -315,7 +319,7 @@ impl LibraryManager {
         for profile in self.mdx_groups.front().unwrap().profiles.as_ref().unwrap().iter() {
             log::info!("profile id: {}, title: {}", profile.profile_id, profile.title);
         }
-        Ok(())
+        before != urls(&self.mdx_groups)
     }
 
     pub fn from_file<P:AsRef<Path>>(file_path: P) -> std::result::Result<Self, ZdbError> {

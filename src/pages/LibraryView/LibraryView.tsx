@@ -68,7 +68,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   
   // State
   const [viewMode, setViewMode] = useState<LibraryViewMode>('databases');
-  const {loading} = useLibraryStore();
+  const {loading, progress} = useLibraryStore();
   const {refreshLibrary, createGroup} = useLibraryStore();
   const {getGroup} = useLibraryStore();
   const folders = useSettingsStore(state => state.globalSettings.extraLibSearchPaths);
@@ -178,7 +178,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         <IonToolbar>
           <IonTitle>{t('Dictionary Management')}</IonTitle>
           <IonButtons slot="end">
-            {loading ? (
+            {loading || progress ? (
               <LibraryProgress />
             ) : (
               <IonButton onClick={handleRefresh}>

@@ -1,4 +1,6 @@
 use std::collections::{HashMap, LinkedList};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use mdx::{Result, ZdbError};
 
@@ -18,22 +20,46 @@ pub struct MdxDbGroup {
 }
 
 impl MdxDbGroup {
-    /// `on_progress` is called with (opened so far, total) before each dictionary is opened.
-    /// A dictionary that cannot be opened is skipped, so it does not make the others unavailable.
-    pub fn new(profile: &MdxProfile, device_id: &str, on_progress: impl Fn(usize, usize)) -> Result<Self> {
+    /// Create a group with no dictionary opened yet
+    pub fn empty(profile: &MdxProfile) -> Result<Self> {
         if !profile.as_union || profile.get_profiles().is_none() {
             return Err(ZdbError::invalid_parameter("Not a union group or no sub profiles"));
         }
-        let mut mdx_dbs = HashMap::new();
-        let enabled: Vec<_> = profile.get_profiles().unwrap().iter().filter(|p| !p.disabled).collect();
-        for (done, profile) in enabled.iter().enumerate() {
-            on_progress(done, enabled.len());
-            match MdxDb::new(profile, device_id) {
-                Ok(mdx_db) => { mdx_dbs.insert(profile.profile_id, mdx_db); }
-                Err(e) => log::warn!("Skipped a dictionary that cannot be opened: {}: {}", profile.url, e),
+        Ok(Self { profile: profile.clone(), mdx_dbs: HashMap::new() })
+    }
+
+    /// Open `profiles`, several at a time. `on_done` is called after each one, with `None` for a
+    /// dictionary that cannot be opened: that one is skipped, the others stay available.
+    /// Stops early once `on_done` returns false. `on_done` runs on the thread that opened the dictionary.
+    pub fn open_each(profiles: &[MdxProfile], device_id: &str, on_done: impl Fn(ProfileId, Option<MdxDb>) -> bool + Sync) {
+        const MAX_THREADS: usize = 8;
+        let next = AtomicUsize::new(0);
+        let stopped = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            for _ in 0..MAX_THREADS.min(profiles.len()) {
+                scope.spawn(|| {
+                    while !stopped.load(Ordering::Relaxed) {
+                        let Some(profile) = profiles.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
+                        // A damaged file may also make the reader panic
+                        let opened = catch_unwind(AssertUnwindSafe(|| MdxDb::new(profile, device_id)));
+                        let mdx_db = match opened {
+                            Ok(Ok(mdx_db)) => Some(mdx_db),
+                            Ok(Err(e)) => {
+                                log::warn!("Skipped a dictionary that cannot be opened: {}: {}", profile.url, e);
+                                None
+                            }
+                            Err(_) => {
+                                log::warn!("Skipped a dictionary that cannot be opened: {}: panic", profile.url);
+                                None
+                            }
+                        };
+                        if !on_done(profile.profile_id, mdx_db) {
+                            stopped.store(true, Ordering::Relaxed);
+                        }
+                    }
+                });
             }
-        }
-        Ok(Self { profile: profile.clone(), mdx_dbs })
+        });
     }
 
     pub fn find_best_match_indexes(&mut self, query: &str, max_results_per_lib: usize) -> Result<LinkedList<(String, String, LinkedList<MdxGroupIndex>)>> {
