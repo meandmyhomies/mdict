@@ -46,6 +46,8 @@ export interface TabContainerRef {
   canSwitchPrev: () => boolean;
   switchToNext: () => void;
   switchToPrev: () => void;
+  /** Go to the previous/next enabled tab, wrapping around at both ends */
+  step: (step: 1 | -1) => void;
 }
 
 /**
@@ -211,6 +213,17 @@ export const TabContainer = forwardRef<TabContainerRef, TabContainerProps>(({
     }
   }, [tabs, currentActiveTabId, onTabChange, focusActiveTabContent, enableScrollSwitch]);
 
+  // Previous/next buttons: skip disabled tabs and wrap around at both ends
+  const handleStep = (step: 1 | -1) => {
+    for (let i = 1; i < tabs.length; i++) {
+      const tab = tabs[(activeTabIndex + step * i + tabs.length * i) % tabs.length];
+      if (!tab.disabled) {
+        handleTabActivation(tab.id);
+        return;
+      }
+    }
+  };
+
   // Expose imperative methods through ref
   useImperativeHandle(ref, () => ({
     focus: () => {
@@ -237,23 +250,13 @@ export const TabContainer = forwardRef<TabContainerRef, TabContainerProps>(({
         const prevTabId = tabs[activeTabIndex - 1].id;
         handleTabActivation(prevTabId);
       }
-    }
+    },
+    step: handleStep
   }), [activeTabItem, activeTabIndex, tabs, handleTabActivation]);
 
   // Handle tab click
   const handleTabClick = (tabId: string) => {
     handleTabActivation(tabId);
-  };
-
-  // Previous/next buttons: skip disabled tabs and wrap around at both ends
-  const handleStep = (step: 1 | -1) => {
-    for (let i = 1; i < tabs.length; i++) {
-      const tab = tabs[(activeTabIndex + step * i + tabs.length * i) % tabs.length];
-      if (!tab.disabled) {
-        handleTabActivation(tab.id);
-        return;
-      }
-    }
   };
 
   // Keep the active tab in view, however it was activated

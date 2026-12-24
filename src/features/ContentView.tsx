@@ -14,11 +14,14 @@ import {
   libraryOutline,
   chevronBack,
   chevronForward,
+  chevronUp,
+  chevronDown,
 } from 'ionicons/icons';
 import { useTranslation } from 'react-i18next';
 import { MdxGroupIndex, MdxProfile, TargetInfo } from '../types';
 import { INVALID_PROFILE_ID, INVALID_ENTRY_NO } from '../utils/mdxUrlParser';
 import { getIconUrl } from '../utils/iframeTools/mdxHtmlTools';
+import { HIGHLIGHT_CHANGED_EVENT } from '../utils/iframeTools/highlight';
 import { useFavoritesStore } from '../store';
 import { EntriesView } from '../components/EntriesView';
 import { TabContainer, TabItem, TabContentRenderer } from '../components/TabContainer';
@@ -167,6 +170,12 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
       setHasPrevMatchAvailable(false);
     }
   }, []);
+
+  // An entry is highlighted when it has loaded, which may be long after switching to its tab
+  useEffect(() => {
+    window.addEventListener(HIGHLIGHT_CHANGED_EVENT, updateMatchNavigationStates);
+    return () => window.removeEventListener(HIGHLIGHT_CHANGED_EVENT, updateMatchNavigationStates);
+  }, [updateMatchNavigationStates]);
 
   const handleTabChange = useCallback((_tabId: string, _tabItem: any) => {
     // Update match navigation states when tab changes
@@ -381,7 +390,9 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
       <IonHeader className="ion-no-border">
         <IonToolbar style={{ '--min-height': '40px' }}>
           <IonButtons slot="end" style={{ gap: '4px' }}>
-            <IonSearchbar
+            {/* In-page search; the match buttons take their space from the search bar, so nothing moves while typing */}
+            <div style={{ width: '290px', display: 'flex', alignItems: 'center' }}>
+              <IonSearchbar
                 ref={searchBarRef}
                 value={inPageSearchTerm}
                 debounce={200}
@@ -391,42 +402,63 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
                 placeholder={t('In-page search...')}
                 showClearButton="focus"
                 style={{
-                  width: '250px',
+                  flex: 1,
+                  minWidth: 0,
                   padding: '0',
                   display: 'flex',
                 }}
               />
-            {/* Previous Match Button */}
-            <IonButton
-              fill="clear"
-              size="small"
-              onClick={handlePrevMatch}
-              disabled={!hasPrevMatchAvailable}
-              title={t('Previous match')}
-            >
-              <IonIcon slot="icon-only" icon={chevronBack} />
-            </IonButton>
-            
-            {/* Next Match Button */}
-            <IonButton
-              fill="clear"
-              size="small"
-              onClick={handleNextMatch}
-              disabled={!hasNextMatchAvailable}
-              title={t('Next match')}
-            >
-              <IonIcon slot="icon-only" icon={chevronForward} />
-            </IonButton>
-            {/* Profile List Menu Button */}
+              {inPageSearchTerm && (
+                <>
+                  <IonButton
+                    fill="clear"
+                    size="small"
+                    onClick={handlePrevMatch}
+                    disabled={!hasPrevMatchAvailable}
+                    title={t('Previous match')}
+                  >
+                    <IonIcon slot="icon-only" icon={chevronUp} />
+                  </IonButton>
+                  <IonButton
+                    fill="clear"
+                    size="small"
+                    onClick={handleNextMatch}
+                    disabled={!hasNextMatchAvailable}
+                    title={t('Next match')}
+                  >
+                    <IonIcon slot="icon-only" icon={chevronDown} />
+                  </IonButton>
+                </>
+              )}
+            </div>
+            {/* Previous dictionary, list of dictionaries, next dictionary */}
             {profiles.length > 1 && (
-              <IonButton
-                fill="clear"
-                size="small"
-                onClick={(e) => setProfileMenuAnchorEl(e.currentTarget as any)}
-                title={t('Switch dictionary')}
-              >
-                <IonIcon slot="icon-only" icon={libraryOutline} />
-              </IonButton>
+              <>
+                <IonButton
+                  fill="clear"
+                  size="small"
+                  onClick={() => tabContainerRef.current?.step(-1)}
+                  title={t('Previous dictionary')}
+                >
+                  <IonIcon slot="icon-only" icon={chevronBack} />
+                </IonButton>
+                <IonButton
+                  fill="clear"
+                  size="small"
+                  onClick={(e) => setProfileMenuAnchorEl(e.currentTarget as any)}
+                  title={t('Switch dictionary')}
+                >
+                  <IonIcon slot="icon-only" icon={libraryOutline} />
+                </IonButton>
+                <IonButton
+                  fill="clear"
+                  size="small"
+                  onClick={() => tabContainerRef.current?.step(1)}
+                  title={t('Next dictionary')}
+                >
+                  <IonIcon slot="icon-only" icon={chevronForward} />
+                </IonButton>
+              </>
             )}
             
             {/* Profile Menu */}

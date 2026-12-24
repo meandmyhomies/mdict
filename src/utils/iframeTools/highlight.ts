@@ -17,8 +17,20 @@ interface HighlightContext {
 
 const mdx_css_highlight = "__mdx_css_highlight";
 
+/** Sent on the app's window when the matches or the current match of an entry have changed */
+export const HIGHLIGHT_CHANGED_EVENT = 'mdx-highlight-changed';
+
+function notifyHighlightChanged(): void {
+    window.dispatchEvent(new Event(HIGHLIGHT_CHANGED_EVENT));
+}
+
+function emptyContext(): HighlightContext {
+    return { keyword: "", currentMatchIndex: -1, matchedNode: [], markInstance: null };
+}
+
+// An entry that is still loading has no context yet: it has no matches
 function getContext(iframe: HTMLIFrameElement): HighlightContext {
-    return (iframe.contentWindow as any).highlightContext as HighlightContext;
+    return ((iframe.contentWindow as any)?.highlightContext as HighlightContext) ?? emptyContext();
 }
 
 const matchedTextColor: string = "black";
@@ -29,11 +41,16 @@ const matchedTextHighLightBackgroundColor: string = "Coral";
 // Main entry point to start the search using mark.js
 // Returns a Promise that resolves with the total number of matches found
 function HighlightAllOccurrencesOfString(
-    iframe: HTMLIFrameElement, 
+    iframe: HTMLIFrameElement | null, 
     keyword: string, 
     _maxMatchCount: number, 
     highLightFirstMatch?: boolean
 ): Promise<number> {
+    // Still loading: iframeSetup highlights the entry once it is ready
+    if (!(iframe?.contentWindow as any)?.highlightContext) {
+        return Promise.resolve(0);
+    }
+    iframe = iframe as HTMLIFrameElement;
     let context = getContext(iframe);
     console.debug("Highlighting words:" + keyword);
     
@@ -73,6 +90,7 @@ function HighlightAllOccurrencesOfString(
                     clearMatchCursor(iframe);
                     setMatchCursor(iframe, 0, false);
                 }
+                notifyHighlightChanged();
                 resolve(totalMarks);
             }
         });
@@ -115,6 +133,7 @@ function setMatchCursor(iframe: HTMLIFrameElement, pos: number, scrollTo: boolea
         if (scrollTo) {
             context.matchedNode[context.currentMatchIndex].scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
+        notifyHighlightChanged();
         return true;
     }else{
         context.currentMatchIndex = -1;
@@ -133,12 +152,7 @@ function getMatchCount(iframe: HTMLIFrameElement): number {
 }
 
 function highlightSetup(iframe: HTMLIFrameElement) {
-    (iframe.contentWindow as any).highlightContext = {
-        keyword: "",
-        currentMatchIndex: -1,
-        matchedNode: new Array<HTMLElement>(),
-        markInstance: null,
-    };
+    (iframe.contentWindow as any).highlightContext = emptyContext();
     console.debug("Highlight setup completed");
 }
 

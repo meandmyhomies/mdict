@@ -136,7 +136,7 @@ export const ContentItem = forwardRef<ContentItemRef, ContentItemProps>(({
       }
     },
     setHighlight: async (highlight: string) => {
-      return await HighlightAllOccurrencesOfString(iframeRef.current as HTMLIFrameElement, highlight, 100, false);
+      return await HighlightAllOccurrencesOfString(iframeRef.current, highlight, 100, false);
     },
     getIframe: () => {
       return iframeRef.current;
