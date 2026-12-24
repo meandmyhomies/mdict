@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use mdx::ZdbError;
-use mdx::utils::{scan_dir, get_decoded_path, replace_url_path, with_extension};
+use mdx::utils::{get_decoded_path, replace_url_path, with_extension};
 
 use crate::error::Result;
 use crate::mdx_profile::{self, MdxOptions, MdxProfile, ProfileId, DEFAULT_GROUP_ID};
@@ -212,7 +212,17 @@ impl LibraryManager {
         let mut files = LinkedList::<PathBuf>::new();
         let target_path = get_decoded_path(dir_url)?;
         log::info!("scan_dir: {:?}", target_path);
-        scan_dir(&target_path, &pattern, true, &mut files)?;
+        // One missing or unreadable folder must not hide the dictionaries in all the others
+        for entry in walkdir::WalkDir::new(&target_path).follow_links(true).sort_by_file_name() {
+            match entry {
+                Ok(entry) => {
+                    if entry.file_type().is_file() && entry.file_name().to_str().is_some_and(|name| pattern.is_match(name)) {
+                        files.push_back(entry.path().to_path_buf());
+                    }
+                }
+                Err(e) => log::warn!("Skipped while scanning {:?}: {}", target_path, e),
+            }
+        }
 
         let base_url= dir_url.clone();
         let mut temp_id = 1000; // Use temporary IDs for scanning, will be replaced during merge
@@ -228,15 +238,19 @@ impl LibraryManager {
     /// 扫描词典目录并更新MDX管理器
     pub fn scan_directories(&self, search_paths: &[String]) -> Result<MdxProfile> {
         let mut mdx_group = MdxProfile::new_group("Scanned Directories".to_string(), DEFAULT_GROUP_ID);
+        let mut seen = std::collections::HashSet::new();
         for search_path in search_paths {
-            let url = Url::from_file_path(search_path)
-                .map_err(|_| ZdbError::invalid_parameter(format!("无效的目录路径: {}", search_path)))?;
+            let Ok(url) = Url::from_file_path(search_path) else {
+                log::warn!("Skipped invalid folder path: {}", search_path);
+                continue;
+            };
             let new_group = self.scan_dir(&url)?;
             if let Some(new_profiles) = new_group.profiles {
                 if mdx_group.profiles.is_none() {
                     mdx_group.profiles = Some(LinkedList::new());
                 }
-                mdx_group.profiles.as_mut().unwrap().extend(new_profiles);
+                mdx_group.profiles.as_mut().unwrap()
+                    .extend(new_profiles.into_iter().filter(|p| seen.insert(p.url.to_lowercase())));
             }
         }
         Ok(mdx_group)

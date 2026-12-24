@@ -25,6 +25,7 @@ pub enum ConfigKey {
     AppOwner,
     AudioLibPath,
     ExtraLibSearchPath,
+    ExtraLibSearchPaths,
     CustomFontPath,
     AutoLookupClipboard,
     MonitorClipboard,
@@ -52,6 +53,7 @@ impl ConfigKey {
             ConfigKey::AudioLibPath => "audio_lib_path",
             ConfigKey::CustomFontPath => "custom_font_path",
             ConfigKey::ExtraLibSearchPath => "extra_lib_search_path",
+            ConfigKey::ExtraLibSearchPaths => "extra_lib_search_paths",
             ConfigKey::GuiLanguage => "gui_language",
             ConfigKey::AutoLookupClipboard => "auto_lookup_clipboard",
             ConfigKey::MonitorClipboard => "monitor_clipboard",
@@ -78,6 +80,7 @@ impl ConfigKey {
             "audio_lib_path" => Some(ConfigKey::AudioLibPath),
             "custom_font_path" => Some(ConfigKey::CustomFontPath),
             "extra_lib_search_path" => Some(ConfigKey::ExtraLibSearchPath),
+            "extra_lib_search_paths" => Some(ConfigKey::ExtraLibSearchPaths),
             "gui_language" => Some(ConfigKey::GuiLanguage),
             "auto_lookup_clipboard" => Some(ConfigKey::AutoLookupClipboard),
             "monitor_clipboard" => Some(ConfigKey::MonitorClipboard),
@@ -254,6 +257,13 @@ impl AppConfig {
         T: serde::de::DeserializeOwned + Default,
     {
         self.get_config(section, config_key).unwrap_or(default)
+    }
+
+    /// The user's dictionary folders. Falls back to the older single-folder setting.
+    pub fn extra_lib_search_paths(&self) -> Vec<String> {
+        let paths = self.get_config::<Vec<String>>(ConfigSection::Global, ConfigKey::ExtraLibSearchPaths)
+            .unwrap_or_else(|_| vec![self.get_config_with_default(ConfigSection::Global, ConfigKey::ExtraLibSearchPath, String::new())]);
+        paths.into_iter().filter(|p| !p.trim().is_empty()).collect()
     }
 
     /// 通用配置设置方法

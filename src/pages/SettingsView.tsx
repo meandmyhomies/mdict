@@ -16,16 +16,18 @@ import {
   IonSelectOption,
   IonText,
   IonChip,
+  IonButton,
   IonIcon,
   IonCard,
   IonCardContent,
 } from '@ionic/react';
 import {
+  closeOutline,
   folderOutline,
 } from 'ionicons/icons';
 import { useTranslation } from 'react-i18next';
 import * as configAPI from '../api/config';
-import { useSettingsStore } from '../store';
+import { useLibraryStore, useSearchStore, useSettingsStore } from '../store';
 import { hotkeyInputDialog, textInputDialog } from '../components';
 import { isHotkeyAvailable } from '../utils/platformUtils';
 
@@ -52,7 +54,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     viewSettings,
     themePreset,
     setAppOwner,
-    setExtraLibSearchPath,
+    setExtraLibSearchPaths,
     setAutoLookupClipboard,
     setAutoLookupSelection,
     setHotkey,
@@ -61,6 +63,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setThemePreset,
     setThemeMode,
   } = useSettingsStore();
+  const refreshLibrary = useLibraryStore(state => state.refreshLibrary);
+  const initSearch = useSearchStore(state => state.init);
 
   // ============ Handlers ============
 
@@ -85,27 +89,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
-  const handleSelectDirectory = async (type: 'extra') => {
-    try {
-      const titles = {
-        extra: t('Data File Directory'),
-      };
-      
-      // Get current path as default path
-      const currentPaths = {
-        extra: globalSettings.extraLibSearchPath,
-      };
-      
-      const path = await configAPI.selectDirectory(titles[type], currentPaths[type]);
-      if (!path) return;
+  // Save the dictionary folders, rescan them and refresh the search view
+  const applyLibraryPaths = async (paths: string[]) => {
+    await setExtraLibSearchPaths(paths);
+    await refreshLibrary();
+    await initSearch();
+  };
 
-      switch (type) {
-        case 'extra':
-          await setExtraLibSearchPath(path);
-          break;
+  const handleAddDirectories = async () => {
+    try {
+      const paths = [...globalSettings.extraLibSearchPaths];
+      const added = await configAPI.selectDirectories(t('Data File Directory'));
+      for (const path of added) {
+        if (!paths.some(p => p.toLowerCase() === path.toLowerCase())) paths.push(path);
       }
+      if (paths.length > globalSettings.extraLibSearchPaths.length) await applyLibraryPaths(paths);
     } catch (error) {
-      console.error(`Failed to set ${type} path:`, error);
+      console.error('Failed to add dictionary folders:', error);
     }
   };
 
@@ -179,14 +179,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </IonLabel>
               </IonItem>
 
-              {/* ExtraLibSearchPath */}
-              <IonItem button onClick={() => handleSelectDirectory('extra')}>
+              {/* ExtraLibSearchPaths */}
+              <IonItem button onClick={handleAddDirectories}>
                 <IonLabel>
                   <h2>{t('Data File Directory')}</h2>
-                  <p>{globalSettings.extraLibSearchPath || t('Not set')}</p>
+                  <p>{t('Add folders')}</p>
                 </IonLabel>
                 <IonIcon slot="end" icon={folderOutline} />
               </IonItem>
+              {globalSettings.extraLibSearchPaths.map(path => (
+                <IonItem key={path}>
+                  <IonLabel className="ion-text-wrap ion-padding-start">
+                    <p>{path}</p>
+                  </IonLabel>
+                  <IonButton
+                    slot="end"
+                    fill="clear"
+                    color="medium"
+                    aria-label={`${t('Remove folder')} ${path}`}
+                    title={t('Remove folder')}
+                    onClick={() => applyLibraryPaths(globalSettings.extraLibSearchPaths.filter(p => p !== path))}
+                  >
+                    <IonIcon slot="icon-only" icon={closeOutline} />
+                  </IonButton>
+                </IonItem>
+              ))}
 
               {/* AutoLookupClipboard */}
               <IonItem>

@@ -131,15 +131,12 @@ impl MdictApp {
         let config = AppConfig::new(&config_file_path)?;
 
         // 加载词典列表
-        let extra_library_path = config.get_config_with_default(ConfigSection::Global, ConfigKey::ExtraLibSearchPath, String::new());
-        if !extra_library_path.is_empty() {
-            lib_search_paths.push(extra_library_path);
-        }
         let library_file_path = doc_dir.clone() + "/library.json";
         let mut library_manager = LibraryManager::from_file(&library_file_path)?;
         
         // 自动扫描词典目录变化
-        library_manager.refresh_library(&lib_search_paths)?;
+        let all_search_paths = [lib_search_paths.clone(), config.extra_lib_search_paths()].concat();
+        library_manager.refresh_library(&all_search_paths)?;
         library_manager.save_library()?;
         
         // Initialize unified database connection with mdict.db
@@ -481,8 +478,20 @@ impl MdictApp {
     }
 
     /// 获取库搜索路径
-    pub fn get_lib_search_paths(&self) -> Result<&[String]> {
-        Ok(&self.lib_search_paths)
+    pub fn get_lib_search_paths(&self) -> Result<Vec<String>> {
+        Ok([self.lib_search_paths.clone(), self.config.extra_lib_search_paths()].concat())
+    }
+
+    /// Rescan all dictionary folders, then reopen the current dictionary or group so that
+    /// searches see the change. Falls back to the default group if the current one is gone.
+    pub fn refresh_library(&mut self) -> Result<()> {
+        let search_paths = self.get_lib_search_paths()?;
+        self.library_manager.refresh_library(&search_paths)?;
+        self.library_manager.save_library()?;
+        let current = self.get_current_main_profile_id()?;
+        let target = if self.library_manager.find_profile(current).is_some() { current } else { DEFAULT_GROUP_ID };
+        log_if_err(&self.open_main_db(target));
+        Ok(())
     }
 
     /// 添加库搜索路径

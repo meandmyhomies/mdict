@@ -26,6 +26,7 @@ export type ConfigKey =
   | 'app_owner'
   | 'audio_lib_path'
   | 'extra_lib_search_path'
+  | 'extra_lib_search_paths'
   | 'custom_font_path'
   | 'auto_lookup_clipboard'
   | 'monitor_clipboard'
@@ -126,6 +127,13 @@ export const selectDirectory = async (title?: string, defaultPath?: string): Pro
   });
   
   return result as string | null;
+};
+
+/**
+ * Open directory selection dialog that allows several directories
+ */
+export const selectDirectories = async (title?: string): Promise<string[]> => {
+  return (await open({ directory: true, multiple: true, title })) ?? [];
 };
 
 /**

@@ -25,7 +25,7 @@ import { withAsyncHandler } from '../utils/storeUtils';
 // Global Settings Interface
 interface GlobalSettings {
   appOwner: string;
-  extraLibSearchPath: string;
+  extraLibSearchPaths: string[];
   autoLookupClipboard: boolean;
   autoLookupSelection: boolean;
   hotkeyLetter: string;
@@ -63,7 +63,7 @@ interface SettingsState {
   
   // Actions - Global Settings
   setAppOwner: (email: string) => Promise<void>;
-  setExtraLibSearchPath: (path: string) => Promise<void>;
+  setExtraLibSearchPaths: (paths: string[]) => Promise<void>;
   setAutoLookupClipboard: (enabled: boolean) => Promise<void>;
   setAutoLookupSelection: (enabled: boolean) => Promise<void>;
   setHotkey: (letter: string, modifier: string) => Promise<void>;
@@ -94,7 +94,7 @@ export const useSettingsStore = create<SettingsState>()(
           themeMode: 'auto',
           globalSettings: {
             appOwner: '',
-            extraLibSearchPath: '',
+            extraLibSearchPaths: [],
             autoLookupClipboard: true,
             autoLookupSelection: false,
             hotkeyLetter: '',
@@ -140,11 +140,11 @@ export const useSettingsStore = create<SettingsState>()(
             'Failed to set user email'
           ),
 
-          setExtraLibSearchPath: handleAsync(
-            async (path: string) => {
-              await configAPI.setConfigValue('global', 'extra_lib_search_path', path);
+          setExtraLibSearchPaths: handleAsync(
+            async (paths: string[]) => {
+              await configAPI.setConfigValue('global', 'extra_lib_search_paths', paths);
               set((state) => {
-                state.globalSettings.extraLibSearchPath = path;
+                state.globalSettings.extraLibSearchPaths = paths;
               });
             },
             'Failed to set data file directory'
@@ -244,7 +244,8 @@ export const useSettingsStore = create<SettingsState>()(
               set((state) => {
                 state.globalSettings = {
                   appOwner: globalSettings.app_owner || '',
-                  extraLibSearchPath: globalSettings.extra_lib_search_path || '',
+                  extraLibSearchPaths: globalSettings.extra_lib_search_paths
+                    ?? (globalSettings.extra_lib_search_path ? [globalSettings.extra_lib_search_path] : []),
                   autoLookupClipboard: globalSettings.auto_lookup_clipboard ?? true,
                   autoLookupSelection: globalSettings.auto_lookup_selection ?? false,
                   hotkeyLetter: globalSettings.hotkey_letter || '',

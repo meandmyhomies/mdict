@@ -18,6 +18,8 @@
   "Email address": "邮箱地址",
   "Not set": "未设置",
   "Data File Directory": "数据文件目录",
+  "Add folders": "添加文件夹",
+  "Remove folder": "移除文件夹",
   "Auto Lookup Clipboard": "自动查找剪贴板",
   "Automatically lookup clipboard content when activating the interface": "激活界面时是否自动查找剪贴板内容",
   "Auto Lookup Selection": "自动查找选中内容",

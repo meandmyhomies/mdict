@@ -62,9 +62,7 @@ pub async fn library_rename_dict_group(group_id: ProfileId, new_name: String) ->
 #[command]
 pub async fn library_refresh_library() -> std::result::Result<(), String> {
     with_write_access(|app| {
-        let search_paths = app.get_lib_search_paths()?.to_vec();
-        app.library_manager.refresh_library(&search_paths)?;
-        Ok(())
+        app.refresh_library()
     }).into_string_result()
 }
 
