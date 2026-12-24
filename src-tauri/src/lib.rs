@@ -143,11 +143,34 @@ macro_rules! generate_all_commands_handler {
 }
 
 
+/// Bring the main window to the front, also when it is minimized
+#[cfg(desktop)]
+fn show_main_window(app: &tauri::AppHandle) {
+    use tauri::Emitter;
+
+    let Some(window) = app.get_webview_window("main") else { return };
+    let shown = window.unminimize().and_then(|_| window.show()).and_then(|_| window.set_focus());
+    if let Err(e) = shown {
+        error!("Failed to show the main window: {}", e);
+    }
+    // The page puts the cursor in the search box
+    if let Err(e) = app.emit("window-focus", ()) {
+        error!("Failed to emit window-focus event: {}", e);
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     unsafe { std::env::set_var("RUST_BACKTRACE", "1"); }
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+
+    // Copies running side by side would overwrite each other's settings and library: starting the
+    // app again shows the window that is already open. This plugin has to be the first one.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main_window(app)));
+
+    builder
         .setup(|app| {
             let app_handle = app.handle();
             let data_dir = app_handle.path().app_data_dir().map_err(|e| e.to_string())?;
