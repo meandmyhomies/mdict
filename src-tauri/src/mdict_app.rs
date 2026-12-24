@@ -564,7 +564,7 @@ impl MdictApp {
                 let mut profile_groups = std::collections::HashMap::<ProfileId, MdxGroupIndex>::new();
                 
                 for mdx_db in group_db.mdx_dbs.values_mut() {
-                    if let Some(mdx_index) = mdx_db.find_index(key, false,   false, true)? {
+                    if let Some(mdx_index) = mdx_db.find_index_or_skip(key, false, false, true) {
                         let profile_id = mdx_index.profile_id;
                         
                         // Get or create MdxGroupIndex for this profile_id

@@ -84,6 +84,15 @@ impl MdxDb {
             .collect::<String>()
     }
 
+    /// Like `find_index`, for searching several dictionaries: one that cannot be read counts as
+    /// having no match, so that it does not hide the results of the others.
+    pub fn find_index_or_skip(&mut self, key: &str, prefix_match: bool, partial_match: bool, best_match: bool) -> Option<MdxIndex> {
+        self.find_index(key, prefix_match, partial_match, best_match).unwrap_or_else(|e| {
+            log::warn!("Skipped a dictionary that cannot be searched: {}: {}", self.profile.url, e);
+            None
+        })
+    }
+
     pub fn find_similar_index(&mut self, key: &str, prefix_match: bool, partial_match: bool, best_match: bool, max_results: usize) -> Result<LinkedList<MdxIndex>> {
         let key_index = self.mdx_reader.find_index(key, prefix_match, partial_match, best_match)?;
         let mut mdx_indexes = LinkedList::new();

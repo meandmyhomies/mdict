@@ -75,7 +75,7 @@ impl MdxDbGroup {
         let normalized_query = MdxDb::normalize_keyword(query);
         // Search in each library within the group
         for mdx_db in self.mdx_dbs.values_mut() {
-            if let Some(best_match) = mdx_db.find_index(query, true, true, true)? {
+            if let Some(best_match) = mdx_db.find_index_or_skip(query, true, true, true) {
                 let start_entry = best_match.key_index.entry_no;
                 if let Ok(indexes) = mdx_db.get_indexes(start_entry, max_results_per_lib as u64) {
                     for index in indexes {
