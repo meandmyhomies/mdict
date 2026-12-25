@@ -3,7 +3,8 @@ use serde::{Deserialize, Serialize};
 use tauri::command;
 
 use crate::error::{IntoStringResult, ZdbError};
-use crate::mdict_app::{open_main_db, rescan_library};
+use crate::library_mgr::{folder_levels, group_by_folder};
+use crate::mdict_app::{open_main_db, rescan_library, set_folder_group_depths};
 use crate::mdict_app::{with_read_access, with_write_access};
 use crate::mdx_profile::ProfileId;
 
@@ -63,6 +64,31 @@ pub async fn library_rename_dict_group(group_id: ProfileId, new_name: String) ->
 #[command]
 pub async fn library_refresh_library() -> std::result::Result<(), String> {
     rescan_library(true).into_string_result()
+}
+
+/// The groups that grouping by folder would make, for every dictionary folder and depth
+#[command]
+pub async fn library_preview_folder_groups() -> std::result::Result<serde_json::Value, String> {
+    with_read_access(|app| {
+        let depths = app.config.folder_group_depths();
+        let profiles = app.library_manager.all_profiles();
+        let folders = app.get_lib_search_paths()?.into_iter().filter_map(|folder| {
+            let levels: Vec<_> = (0..=folder_levels(&profiles, &folder)?).map(|depth| {
+                group_by_folder(&profiles, &folder, depth).into_iter()
+                    .map(|g| serde_json::json!({ "title": g.title, "count": g.profiles.len() }))
+                    .collect::<Vec<_>>()
+            }).collect();
+            Some(serde_json::json!({ "folder": folder, "depth": depths.get(&folder), "levels": levels }))
+        }).collect();
+        Ok(serde_json::Value::Array(folders))
+    }).into_string_result()
+}
+
+/// Group the dictionaries by folder: how many levels to go down in each dictionary folder.
+/// Folders that are not in `depths` are not grouped.
+#[command]
+pub async fn library_set_folder_group_depths(depths: std::collections::BTreeMap<String, usize>) -> std::result::Result<(), String> {
+    set_folder_group_depths(depths).into_string_result()
 }
 
 /// Get the titles written in the open dictionaries, by profile id, without those that have none

@@ -145,6 +145,8 @@ export const GroupListView: React.FC<GroupListViewProps> = ({
                   key={group.profileId}
                   group={group}
                   allowEdit={ group.profileId !== 1  }
+                  // A folder's group would come back with the next refresh
+                  allowDelete={ group.profileId !== 1 && !group.folder }
                   onSelect={onSelectGroup}
                   onEdit={onEditGroup}
                   onDelete={handleDeleteGroup}

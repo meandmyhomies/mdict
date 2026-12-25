@@ -8,6 +8,7 @@ import { textInputDialog } from '../../../components';
 interface GroupListItemProps {
     group: MdxProfile;
     allowEdit?: boolean;
+    allowDelete?: boolean;
     onSelect?: (profileId: number) => void;
     onEdit?: (profileId: number) => void;
     onDelete?: (profile: MdxProfile) => void;
@@ -19,6 +20,7 @@ interface GroupListItemProps {
     style = {},
     group, 
     allowEdit,
+    allowDelete = allowEdit,
     onSelect, 
     onEdit, 
     onDelete, 
@@ -77,7 +79,7 @@ interface GroupListItemProps {
             }} 
           />
         </IonAvatar >
-        <IonLabel>{group.title}</IonLabel>
+        <IonLabel title={group.folder || undefined}>{group.title}</IonLabel>
         <IonButtons slot="end">
           <IonBadge color="success">{enabledProfiles}/{profileCount}</IonBadge>
           {allowEdit && (
@@ -90,7 +92,7 @@ interface GroupListItemProps {
               <IonIcon slot="icon-only" icon={createOutline} />
             </IonButton>
           )}
-          {allowEdit && (
+          {allowDelete && (
             <IonButton fill="clear" size="small" color="danger"
               onClick={(e) => {
                 e.stopPropagation();

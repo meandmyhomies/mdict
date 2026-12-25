@@ -28,7 +28,6 @@ body {
 
 /* Custom scrollbar styles */
 * {
-  overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
@@ -177,4 +176,28 @@ ion-tabs:not(.nav-labels) ion-tab-button ion-label {
 .error-dialog ion-toolbar {
   --background: var(--ion-color-danger);
   --color: var(--ion-color-danger-contrast);
+}
+
+/* Editable number of the current dictionary */
+.position-input {
+  box-sizing: content-box;
+  padding: 3px 2px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: right;
+}
+
+.position-input:hover,
+.position-input:focus {
+  border-color: var(--ion-color-step-300, #b3b3b3);
+  background: var(--ion-background-color);
+  outline: none;
+}
+
+.position-input:focus {
+  border-color: var(--ion-color-primary);
+  color: var(--ion-text-color);
 }

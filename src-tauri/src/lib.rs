@@ -122,6 +122,8 @@ macro_rules! generate_all_commands_handler {
             library_get_header_titles,
             library_get_profile,
             library_list_groups,
+            library_preview_folder_groups,
+            library_set_folder_group_depths,
             library_update_profile_disabled_status,
             library_adjust_profile_order,
             library_adjust_group_order,

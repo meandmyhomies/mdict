@@ -16,11 +16,12 @@ import {
 import {
   refreshOutline,
   addOutline,
+  folderOpenOutline,
 } from 'ionicons/icons';
 import { useTranslation } from 'react-i18next';
 import { LibraryViewMode, MdxProfile } from '../../types';
 import { ProfileListView } from './ProfileListView';
-import { GroupListView } from './GroupListView';
+import { FolderGroupsDialog, GroupListView } from './GroupListView';
 import { GroupEditView } from './GroupEditView';
 import { FolderListView } from './FolderListView';
 import { LibraryProgress } from './LibraryProgress';
@@ -69,7 +70,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   // State
   const [viewMode, setViewMode] = useState<LibraryViewMode>('databases');
   const {loading, progress} = useLibraryStore();
-  const {refreshLibrary, createGroup} = useLibraryStore();
+  const {refreshLibrary, createGroup, setFolderGroupDepths} = useLibraryStore();
+  const [folderGroupsOpen, setFolderGroupsOpen] = useState(false);
   const {getGroup} = useLibraryStore();
   const folders = useSettingsStore(state => state.globalSettings.extraLibSearchPaths);
   const setFolders = useSettingsStore(state => state.setExtraLibSearchPaths);
@@ -131,6 +133,12 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     await initSearch();
   }, [refreshLibrary, initSearch]);
 
+  // The open group may have changed or be gone, so the search view starts anew
+  const handleFolderGroups = useCallback(async (depths: Record<string, number>) => {
+    await setFolderGroupDepths(depths);
+    await initSearch();
+  }, [setFolderGroupDepths, initSearch]);
+
   const handleAddFolders = useCallback(async () => {
     try {
       const paths = [...folders];
@@ -186,9 +194,14 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               </IonButton>
             )}
             {viewMode === 'groups' && (
-              <IonButton onClick={handleCreateGroup}>
-                <IonIcon slot="icon-only" icon={addOutline} />
-              </IonButton>
+              <>
+                <IonButton onClick={() => setFolderGroupsOpen(true)} disabled={loading} aria-label={t('Group by folder')} title={t('Group by folder')}>
+                  <IonIcon slot="icon-only" icon={folderOpenOutline} />
+                </IonButton>
+                <IonButton onClick={handleCreateGroup} aria-label={t('New Dictionary Group')} title={t('New Dictionary Group')}>
+                  <IonIcon slot="icon-only" icon={addOutline} />
+                </IonButton>
+              </>
             )}
             {viewMode === 'folders' && (
               <IonButton onClick={handleAddFolders} disabled={loading} aria-label={t('Add folders')} title={t('Add folders')}>
@@ -250,6 +263,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             )}
           </div>
         </div>
+        <FolderGroupsDialog
+          isOpen={folderGroupsOpen}
+          onClose={() => setFolderGroupsOpen(false)}
+          onApply={handleFolderGroups}
+        />
       </IonContent>
     </IonPage>
   );

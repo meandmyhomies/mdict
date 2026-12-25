@@ -27,6 +27,26 @@ export const deleteDictGroup = async (groupId: number): Promise<void> => {
   await invoke('library_delete_dict_group', { groupId });
 };
 
+/** The groups that grouping by folder would make in one dictionary folder */
+export interface FolderGroupPreview {
+  folder: string;
+  /** Levels to go down now, null when the folder is not grouped */
+  depth: number | null;
+  /** Groups for every possible depth, starting with 0 */
+  levels: { title: string; count: number }[][];
+}
+
+export const previewFolderGroups = async (): Promise<FolderGroupPreview[]> => {
+  return await invoke('library_preview_folder_groups');
+};
+
+/**
+ * Group the dictionaries by folder, with the number of levels to go down by dictionary folder
+ */
+export const setFolderGroupDepths = async (depths: Record<string, number>): Promise<void> => {
+  await invoke('library_set_folder_group_depths', { depths });
+};
+
 /**
  * Rename a dictionary group
  */

@@ -1,4 +1,4 @@
-use std::collections::{LinkedList, HashMap};
+use std::collections::{BTreeMap, HashMap, LinkedList};
 use std::path::{Path, PathBuf};
 use mime_guess::MimeGuess;
 use regex::Regex;
@@ -10,6 +10,52 @@ use mdx::utils::{get_decoded_path, replace_url_path, with_extension};
 
 use crate::error::Result;
 use crate::mdx_profile::{self, MdxOptions, MdxProfile, ProfileId, DEFAULT_GROUP_ID};
+
+/// The dictionaries in one folder of a dictionary folder's tree
+pub struct FolderGroup {
+    pub path: String,
+    /// The path from the dictionary folder on, e.g. `Dictionaries / English / Oxford`
+    pub title: String,
+    pub profiles: Vec<MdxProfile>,
+}
+
+/// Names of the subfolders between `root` and a dictionary below it, None if it is elsewhere
+fn subfolders_below(root: &Path, url: &str) -> Option<Vec<String>> {
+    let file = Url::parse(url).ok()?.to_file_path().ok()?;
+    let lower = |path: &Path| -> Vec<String> { path.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect() };
+    let (root_parts, file_parts) = (lower(root), lower(&file));
+    if !file_parts.starts_with(&root_parts) {
+        return None;
+    }
+    let mut names: Vec<String> = file.components().skip(root_parts.len()).map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    names.pop(); // the file
+    Some(names)
+}
+
+/// Group the dictionaries below `root` by their folder, going at most `depth` levels down.
+/// Dictionaries deeper than that belong to their folder's ancestor at that level.
+pub fn group_by_folder(profiles: &LinkedList<MdxProfile>, root: &str, depth: usize) -> Vec<FolderGroup> {
+    let root = Path::new(root);
+    let root_name = root.file_name().map_or_else(|| root.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned());
+    let mut groups: BTreeMap<Vec<String>, FolderGroup> = BTreeMap::new();
+    for profile in profiles {
+        let Some(mut names) = subfolders_below(root, &profile.url) else { continue };
+        names.truncate(depth);
+        groups.entry(names.iter().map(|n| n.to_lowercase()).collect())
+            .or_insert_with(|| FolderGroup {
+                path: names.iter().fold(root.to_path_buf(), |path, name| path.join(name)).to_string_lossy().into_owned(),
+                title: std::iter::once(&root_name).chain(&names).cloned().collect::<Vec<_>>().join(" / "),
+                profiles: Vec::new(),
+            })
+            .profiles.push(profile.clone());
+    }
+    groups.into_values().collect()
+}
+
+/// How many levels of subfolders below `root` have dictionaries, None if there are none at all
+pub fn folder_levels(profiles: &LinkedList<MdxProfile>, root: &str) -> Option<usize> {
+    profiles.iter().filter_map(|p| subfolders_below(Path::new(root), &p.url)).map(|names| names.len()).max()
+}
 
 /// MDX库管理器
 /// 基于mdx_manager的简化版本
@@ -311,7 +357,10 @@ impl LibraryManager {
         let mut updated_groups = LinkedList::new();
         while let Some(mut group) = self.mdx_groups.pop_front() {
             log::info!("group id: {}, title: {}", group.profile_id, group.title);
-            self.merge_profiles_by_url(&mut group, new_group, &mut next_id);
+            // The groups of folders are brought up to date by sync_folder_groups
+            if group.folder.is_none() {
+                self.merge_profiles_by_url(&mut group, new_group, &mut next_id);
+            }
             updated_groups.push_back(group);
         }
         self.mdx_groups = updated_groups;
@@ -320,6 +369,56 @@ impl LibraryManager {
             log::info!("profile id: {}, title: {}", profile.profile_id, profile.title);
         }
         before != urls(&self.mdx_groups)
+    }
+
+    /// All dictionaries of the library
+    pub fn all_profiles(&self) -> LinkedList<MdxProfile> {
+        self.get_group(DEFAULT_GROUP_ID).and_then(|g| g.profiles.clone()).unwrap_or_default()
+    }
+
+    /// Create, update and remove the automatic groups so that they match the folders. `depths` has
+    /// the dictionary folders to group and the number of levels to go down in each.
+    /// A group whose folder is still there keeps its id, name, order and switched-off dictionaries.
+    /// Returns whether anything changed.
+    pub fn sync_folder_groups(&mut self, depths: &[(String, usize)]) -> bool {
+        let all = self.all_profiles();
+        let mut next_id = self.get_next_profile_id();
+        let (manual, old): (Vec<MdxProfile>, Vec<MdxProfile>) =
+            std::mem::take(&mut self.mdx_groups).into_iter().partition(|g| g.folder.is_none());
+        let state = |groups: &[MdxProfile]| -> Vec<(ProfileId, Vec<ProfileId>)> {
+            groups.iter().map(|g| (g.profile_id, g.profiles.iter().flatten().map(|p| p.profile_id).collect())).collect()
+        };
+        let before = state(&old);
+
+        let mut groups: Vec<MdxProfile> = Vec::new();
+        for (root, depth) in depths {
+            for found in group_by_folder(&all, root, *depth) {
+                let is_same = |g: &&MdxProfile| g.folder.as_ref().is_some_and(|f| f.to_lowercase() == found.path.to_lowercase());
+                // One dictionary folder may be inside another
+                if groups.iter().any(|g| is_same(&g)) {
+                    continue;
+                }
+                let mut group = old.iter().find(is_same).cloned().unwrap_or_else(|| {
+                    next_id += 1;
+                    let mut group = MdxProfile::new_group(found.title.clone(), next_id - 1);
+                    group.options = self.default_mdx_options.clone();
+                    group
+                });
+                group.folder = Some(found.path);
+                let previous = group.profiles.take().unwrap_or_default();
+                let mut members: LinkedList<MdxProfile> = previous.iter()
+                    .filter(|p| found.profiles.iter().any(|f| f.profile_id == p.profile_id && f.url == p.url))
+                    .cloned().collect();
+                members.extend(found.profiles.into_iter()
+                    .filter(|f| !previous.iter().any(|p| f.profile_id == p.profile_id && f.url == p.url))
+                    .map(|mut f| { f.disabled = false; f }));
+                group.profiles = Some(members);
+                groups.push(group);
+            }
+        }
+        let changed = before != state(&groups);
+        self.mdx_groups = manual.into_iter().chain(groups).collect();
+        changed
     }
 
     pub fn from_file<P:AsRef<Path>>(file_path: P) -> std::result::Result<Self, ZdbError> {
@@ -407,4 +506,74 @@ fn load_logo_for_profile(profile: &MdxProfile) -> Result<(Vec<u8>, String)> {
         }
     }    
     Ok((Vec::new(), String::new()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(windows)]
+    const ROOT: &str = "C:\\Dicts";
+    #[cfg(not(windows))]
+    const ROOT: &str = "/Dicts";
+
+    fn library(files: &[&str]) -> LibraryManager {
+        let mut manager = LibraryManager::new();
+        let mut group = manager.get_group(DEFAULT_GROUP_ID).unwrap().clone();
+        for (i, file) in files.iter().enumerate() {
+            let path = file.split('/').fold(PathBuf::from(ROOT), |p, n| p.join(n));
+            let profile = MdxProfile::new(Url::from_file_path(path).unwrap().to_string(), 0, false);
+            group.replace_profile(&profile, 10 + i as ProfileId);
+        }
+        manager.replace_group_profile(&group);
+        manager
+    }
+
+    fn shown(manager: &LibraryManager) -> Vec<(String, usize)> {
+        manager.mdx_groups.iter().filter(|g| g.folder.is_some())
+            .map(|g| (g.title.clone(), g.profiles.as_ref().unwrap().len())).collect()
+    }
+
+    const FILES: &[&str] = &["top.mdx", "English/a.mdx", "English/Oxford #1/b.mdx", "English/Oxford #1/10/c.mdx", "中文/d.mdx"];
+
+    #[test]
+    fn groups_stop_at_the_depth() {
+        let mut manager = library(FILES);
+        assert_eq!(folder_levels(&manager.all_profiles(), ROOT), Some(3));
+        let mut at = |depth| { manager.sync_folder_groups(&[(ROOT.to_string(), depth)]); shown(&manager) };
+        let owned = |list: &[(&str, usize)]| list.iter().map(|(t, n)| (t.to_string(), *n)).collect::<Vec<_>>();
+        assert_eq!(at(0), owned(&[("Dicts", 5)]));
+        assert_eq!(at(1), owned(&[("Dicts", 1), ("Dicts / English", 3), ("Dicts / 中文", 1)]));
+        assert_eq!(at(2), owned(&[("Dicts", 1), ("Dicts / English", 1), ("Dicts / English / Oxford #1", 2), ("Dicts / 中文", 1)]));
+        assert_eq!(at(9).len(), 5);
+    }
+
+    #[test]
+    fn groups_keep_what_the_user_changed() {
+        let mut manager = library(FILES);
+        let depths = [(ROOT.to_string(), 1)];
+        assert!(manager.sync_folder_groups(&depths));
+        assert!(!manager.sync_folder_groups(&depths));
+        let id = manager.mdx_groups.iter().find(|g| g.title == "Dicts / English").unwrap().profile_id;
+        let group = manager.get_group_mut(id).unwrap();
+        group.title = "Mine".to_string();
+        group.get_profile_mut(11).unwrap().disabled = true;
+        // A dictionary is removed from the library, another one is added
+        let mut all = library(&["top.mdx", "English/a.mdx", "English/new.mdx"]).get_group(DEFAULT_GROUP_ID).unwrap().clone();
+        all.profiles.as_mut().unwrap().back_mut().unwrap().profile_id = 99;
+        manager.replace_group_profile(&all);
+        assert!(manager.sync_folder_groups(&depths));
+        let group = manager.get_group(id).unwrap();
+        assert_eq!(group.title, "Mine");
+        assert_eq!(group.profiles.as_ref().unwrap().iter().map(|p| (p.profile_id, p.disabled)).collect::<Vec<_>>(), [(11, true), (99, false)]);
+        assert!(manager.sync_folder_groups(&[]));
+        assert!(shown(&manager).is_empty());
+        assert!(manager.get_group(DEFAULT_GROUP_ID).is_some());
+    }
+
+    #[test]
+    fn a_folder_with_a_similar_name_is_not_below() {
+        let url = Url::from_file_path(PathBuf::from(format!("{}2", ROOT)).join("a.mdx")).unwrap();
+        assert!(subfolders_below(Path::new(ROOT), url.as_str()).is_none());
+    }
 }

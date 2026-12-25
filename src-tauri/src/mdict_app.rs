@@ -470,6 +470,15 @@ impl MdictApp {
         Ok([self.lib_search_paths.clone(), self.config.extra_lib_search_paths()].concat())
     }
 
+    /// Bring the automatic groups up to date with the library and the settings
+    fn sync_folder_groups(&mut self) -> Result<bool> {
+        let depths = self.config.folder_group_depths();
+        let depths: Vec<(String, usize)> = self.get_lib_search_paths()?.into_iter()
+            .filter_map(|path| depths.get(&path).map(|depth| (path, *depth)))
+            .collect();
+        Ok(self.library_manager.sync_folder_groups(&depths))
+    }
+
     /// 添加库搜索路径
     pub fn add_lib_search_path(&mut self, path: String) -> Result<()> {
         self.lib_search_paths.push(path);
@@ -796,7 +805,7 @@ pub fn rescan_library(reopen: bool) -> Result<()> {
         }
     })?;
     let target = with_write_access(|app| {
-        let changed = app.library_manager.merge_scanned(&scanned);
+        let changed = app.library_manager.merge_scanned(&scanned) | app.sync_folder_groups()?;
         if changed {
             app.library_manager.save_library()?;
         }
@@ -806,6 +815,31 @@ pub fn rescan_library(reopen: bool) -> Result<()> {
     })?;
     match target {
         Some(target) => open_main_db(target, !reopen),
+        None => Ok(()),
+    }
+}
+
+/// Set how many levels below each dictionary folder the automatic groups go
+pub fn set_folder_group_depths(depths: std::collections::BTreeMap<String, usize>) -> Result<()> {
+    let reopen = with_write_access(|app| {
+        app.config.set_config(ConfigSection::Global, ConfigKey::FolderGroupDepths, depths)?;
+        app.config.save()?;
+        let current = app.get_current_main_profile_id()?;
+        let members = |app: &MdictApp| app.library_manager.find_profile(current)
+            .map(|p| p.profiles.iter().flatten().map(|p| p.profile_id).collect::<Vec<_>>());
+        let before = members(app);
+        if app.sync_folder_groups()? {
+            app.library_manager.save_library()?;
+        }
+        // The open group may be gone or have other members now
+        Ok(match members(app) {
+            None => Some(DEFAULT_GROUP_ID),
+            after if after != before => Some(current),
+            _ => None,
+        })
+    })?;
+    match reopen {
+        Some(profile_id) => open_main_db(profile_id, true),
         None => Ok(()),
     }
 }

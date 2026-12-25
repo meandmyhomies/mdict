@@ -44,6 +44,7 @@ interface LibraryState {
   createGroup: (groupName: string) => Promise<number>;
   deleteGroup: (groupId: number) => Promise<void>;
   renameGroup: (groupId: number, newName: string) => Promise<void>;
+  setFolderGroupDepths: (depths: Record<string, number>) => Promise<void>;
   updateProfileDisabledStatus: (
     parentGroupId: number,
     profileId: number,
@@ -175,6 +176,13 @@ export const useLibraryStore = create<LibraryState>()(
           },
           true,
           'Failed to delete dictionary group',
+        ),
+
+        // Group by folder
+        setFolderGroupDepths: withAsyncHandler(
+          libraryAPI.setFolderGroupDepths,
+          true,
+          'Failed to group the dictionaries by folder',
         ),
 
         // Rename group

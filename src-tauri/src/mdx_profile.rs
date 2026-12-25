@@ -32,6 +32,9 @@ pub struct MdxProfile {
     pub profiles: Option<LinkedList<MdxProfile>>,
     #[serde(default)]
     pub as_union: bool,
+    /// Set on a group that is made from this folder and kept up to date with it
+    #[serde(default)]
+    pub folder: Option<String>,
 }
 
 // Custom Serialize implementation to include computed is_fts_enabled field
@@ -42,7 +45,7 @@ impl Serialize for MdxProfile {
     {
         use serde::ser::SerializeStruct;
         
-        let mut state = serializer.serialize_struct("MdxProfile", 9)?;
+        let mut state = serializer.serialize_struct("MdxProfile", 10)?;
         state.serialize_field("title", &self.title)?;
         state.serialize_field("description", &self.description)?;
         state.serialize_field("url", &self.url)?;
@@ -51,6 +54,7 @@ impl Serialize for MdxProfile {
         state.serialize_field("options", &self.options)?;
         state.serialize_field("profiles", &self.profiles)?;
         state.serialize_field("asUnion", &self.as_union)?;
+        state.serialize_field("folder", &self.folder)?;
         state.serialize_field("isFtsEnabled", &self.is_fts_enabled())?;
         state.end()
     }
@@ -170,6 +174,7 @@ impl MdxProfile {
                 options: MdxOptions::default(),
                 profiles: Some(LinkedList::new()),
                 as_union: true,
+                folder: None,
             }
         } else {
             // For individual profiles: title_or_url is the URL, title is derived from URL
@@ -184,6 +189,7 @@ impl MdxProfile {
                 options: MdxOptions::default(),
                 profiles: None,
                 as_union: false,
+                folder: None,
             }
         }
     }

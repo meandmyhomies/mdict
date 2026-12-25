@@ -26,10 +26,18 @@ import { useFavoritesStore } from '../store';
 import { EntriesView } from '../components/EntriesView';
 import { TabContainer, TabItem, TabContentRenderer } from '../components/TabContainer';
 import ProfileListMenu from '../components/ProfileListMenu';
+import { PositionInput } from '../components/PositionInput';
 import { useSearchStore } from '../store/useSearchStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { getEntrySizes } from '../api/search';
 import { DictInfo, getDictPath, sortGroups } from '../utils/dictSort';
+
+// A page with a magnifying glass, to tell it from the search for words
+const findInPageIcon = 'data:image/svg+xml;utf8,'
+  + '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" class="ionicon">'
+  + '<g fill="none" stroke="currentColor" stroke-width="32" stroke-linecap="round" stroke-linejoin="round">'
+  + '<path d="M208 464H128a48 48 0 01-48-48V96a48 48 0 0148-48h160l128 128v48M288 48v128h128M144 240h96M144 320h56"/>'
+  + '<circle cx="328" cy="344" r="80"/><path d="M386 402l70 70"/></g></svg>';
 
 /**
  * ContentView - Combined Component
@@ -74,6 +82,8 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
   const [activeTabId, setActiveTabId] = useState('');
   const [profileMenuAnchorEl, setProfileMenuAnchorEl] = useState<HTMLElement | null>(null);
   const [inPageSearchTerm, setInPageSearchTerm] = useState('');
+  const [inPageSearchOpen, setInPageSearchOpen] = useState(false);
+  const toolbarRef = useRef<HTMLIonToolbarElement>(null);
   const [highlight, setHighlight] = useState('');
   const [showFavoriteButton, setShowFavoriteButton] = useState(false);
   const [isFavorited, setIsFavorited] = useState(false);
@@ -249,19 +259,43 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
     }, 150);
   }, [inPageSearchTerm, updateMatchNavigationStates]);
 
-  const handleInPageSearchKeyDown = useCallback((event: React.KeyboardEvent) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      handleInPageSearch();
-    }
-  }, [handleInPageSearch]);
-
   const handleInPageSearchClear = useCallback(() => {
     setInPageSearchTerm('');
     setHighlight('');
     setHasNextMatchAvailable(false);
     setHasPrevMatchAvailable(false);
   }, []);
+
+  const handleInPageSearchOpen = useCallback(async () => {
+    setInPageSearchOpen(true);
+    // The field only exists after the next render
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await searchBarRef.current?.setFocus();
+  }, []);
+
+  // Back to the icon when the field is left empty
+  const handleInPageSearchBlur = useCallback(() => {
+    // The clear button takes the focus for a moment
+    setTimeout(() => {
+      const searchBar = searchBarRef.current;
+      if (searchBar && !searchBar.value && !searchBar.contains(document.activeElement)) {
+        setInPageSearchOpen(false);
+      }
+    }, 200);
+  }, []);
+
+  const handleInPageSearchKeyDown = useCallback((event: React.KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      handleInPageSearchClear();
+      setInPageSearchOpen(false);
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      handleInPageSearch();
+    }
+  }, [handleInPageSearch, handleInPageSearchClear]);
 
   const handlePrevMatch = useCallback(() => {
     const tabId = tabContainerRef.current?.getActiveTab()?.id;
@@ -397,7 +431,7 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
     },
     isInputFocused: () => {
       const activeElement = document.activeElement;
-      return searchBarRef.current?.contains(activeElement) ?? false;
+      return activeElement instanceof HTMLInputElement && (toolbarRef.current?.contains(activeElement) ?? false);
     }
   }), []);
 
@@ -434,7 +468,7 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
     }}>
       {/* Top toolbar */}
       <IonHeader className="ion-no-border">
-        <IonToolbar style={{ '--min-height': '40px' }}>
+        <IonToolbar ref={toolbarRef} style={{ '--min-height': '40px' }}>
           <div
             data-testid="dictionary-title"
             title={dictTitle === dictFileName ? dictTitle : `${dictTitle}\n${dictFileName}.mdx`}
@@ -450,6 +484,16 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
           </div>
           <IonButtons slot="end" style={{ gap: '4px' }}>
             {/* In-page search; the match buttons take their space from the search bar, so nothing moves while typing */}
+            {!inPageSearchOpen && !inPageSearchTerm ? (
+              <IonButton
+                fill="clear"
+                size="small"
+                onClick={handleInPageSearchOpen}
+                title={t('Find in this entry')}
+              >
+                <IonIcon slot="icon-only" icon={findInPageIcon} />
+              </IonButton>
+            ) : (
             <div style={{ width: '290px', display: 'flex', alignItems: 'center' }}>
               <IonSearchbar
                 ref={searchBarRef}
@@ -457,6 +501,7 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
                 debounce={200}
                 onIonInput={handleInPageSearchChange}
                 onIonClear={handleInPageSearchClear}
+                onIonBlur={handleInPageSearchBlur}
                 onKeyDown={handleInPageSearchKeyDown}
                 placeholder={t('In-page search...')}
                 showClearButton="focus"
@@ -490,6 +535,7 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
                 </>
               )}
             </div>
+            )}
             {/* Previous dictionary, list of dictionaries, next dictionary */}
             {profiles.length > 1 && (
               <>
@@ -509,21 +555,12 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
                 >
                   <IonIcon slot="icon-only" icon={libraryOutline} />
                 </IonButton>
-                <span
-                  data-testid="dictionary-position"
-                  title={t('Position among the dictionaries that have this entry')}
-                  style={{
-                    // Wide enough for the last one, so that the arrows do not move
-                    minWidth: `${2 * String(profiles.length).length + 1}ch`,
-                    textAlign: 'center',
-                    whiteSpace: 'nowrap',
-                    fontSize: '13px',
-                    fontVariantNumeric: 'tabular-nums',
-                    color: 'var(--ion-color-medium)',
-                  }}
-                >
-                  {dictPosition}/{profiles.length}
-                </span>
+                <PositionInput
+                  position={dictPosition}
+                  total={profiles.length}
+                  title={t('Position among the dictionaries that have this entry. Type a number to jump.')}
+                  onJump={(position) => tabContainerRef.current?.setActiveTab(profiles[position - 1].profileId.toString())}
+                />
                 <IonButton
                   fill="clear"
                   size="small"

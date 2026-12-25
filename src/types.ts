@@ -40,6 +40,7 @@ export interface MdxProfile {
   // Group-related fields (when this profile acts as a group)
   profiles?: MdxProfile[];  // Optional LinkedList of profiles for groups
   asUnion?: boolean;        // as_union field from Rust
+  folder?: string | null;   // Set on a group that is made from this folder automatically
   
   // UI state
   isActive?: boolean;       // Indicates if this profile is currently active in main_db

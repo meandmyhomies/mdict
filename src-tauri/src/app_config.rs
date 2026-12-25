@@ -34,6 +34,7 @@ pub enum ConfigKey {
     HotkeyModifier,
     UsePopoverForLookup,
     LastMainProfileId,
+    FolderGroupDepths,
     
     // 视图设置键
     GuiLanguage,
@@ -62,6 +63,7 @@ impl ConfigKey {
             ConfigKey::HotkeyModifier => "hotkey_modifier",
             ConfigKey::UsePopoverForLookup => "use_popover_for_lookup",
             ConfigKey::LastMainProfileId => "last_main_profile_id",
+            ConfigKey::FolderGroupDepths => "folder_group_depths",
             
             // 视图设置
             ConfigKey::AppearanceMode => "appearance_mode",
@@ -89,6 +91,7 @@ impl ConfigKey {
             "hotkey_modifier" => Some(ConfigKey::HotkeyModifier),
             "use_popover_for_lookup" => Some(ConfigKey::UsePopoverForLookup),
             "last_main_profile_id" => Some(ConfigKey::LastMainProfileId),
+            "folder_group_depths" => Some(ConfigKey::FolderGroupDepths),
             
             // 视图设置
             "appearance_mode" => Some(ConfigKey::AppearanceMode),
@@ -264,6 +267,12 @@ impl AppConfig {
         let paths = self.get_config::<Vec<String>>(ConfigSection::Global, ConfigKey::ExtraLibSearchPaths)
             .unwrap_or_else(|_| vec![self.get_config_with_default(ConfigSection::Global, ConfigKey::ExtraLibSearchPath, String::new())]);
         paths.into_iter().filter(|p| !p.trim().is_empty()).collect()
+    }
+
+    /// How many levels below each dictionary folder the automatic groups go; a folder without an
+    /// entry has no automatic groups
+    pub fn folder_group_depths(&self) -> std::collections::BTreeMap<String, usize> {
+        self.get_config_with_default(ConfigSection::Global, ConfigKey::FolderGroupDepths, Default::default())
     }
 
     /// 通用配置设置方法
