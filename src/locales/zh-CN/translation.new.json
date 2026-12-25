@@ -244,7 +244,7 @@
   "Failed to set appearance mode": "设置外观模式失败",
   "Failed to save configuration": "保存配置失败",
   "Failed to load settings": "加载设置失败",
-  "Select Dictionary ({count} total)_other": "",
+  "Select Dictionary ({{count}} total)_other": "",
   "Index ({{count}})_other": "",
   "Full-text Search ({{count}})_other": "",
   "Hello, World!": "",

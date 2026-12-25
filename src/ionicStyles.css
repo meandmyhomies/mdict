@@ -83,13 +83,36 @@ ion-tab-button.tab-selected ion-label {
   font-weight: 600;
 }
 
+/* Icons only, unless the names are switched on in the settings */
+ion-tabs:not(.nav-labels) ion-tab-bar {
+  height: 44px;
+}
+
+ion-tabs:not(.nav-labels) ion-tab-button ion-label {
+  display: none;
+}
+
 /* Desktop: Side tab bar (left side) */
 @media (min-width: 768px) {
-  ion-tab-bar.tab-bar {
+  ion-tabs {
+    --nav-width: 56px;
+  }
+
+  ion-tabs.nav-labels {
+    --nav-width: 88px;
+  }
+
+  ion-tabs:not(.nav-labels) ion-tab-button {
+    height: 56px;
+    min-height: 56px;
+    max-height: 56px;
+  }
+
+  ion-tabs ion-tab-bar.tab-bar.tab-bar {
     position: fixed;
     left: 0;
     top: 0;
-    width: 88px;
+    width: var(--nav-width);
     height: 100vh;
     max-height: 100vh;
     flex-direction: column;
@@ -110,8 +133,8 @@ ion-tab-button.tab-selected ion-label {
   }
 
   ion-router-outlet {
-    margin-left: 88px;
-    width: calc(100% - 88px);
+    margin-left: var(--nav-width);
+    width: calc(100% - var(--nav-width));
   }
 
   ion-tab-button {

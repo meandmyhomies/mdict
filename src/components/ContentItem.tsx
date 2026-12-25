@@ -11,6 +11,7 @@ import { scrollToAnchor } from '../utils/iframeTools/utils';
 import { fetchContentFromUrl } from '../utils/iframeTools/mdxHtmlTools';
 import { iframeSetup } from '../utils/iframeTools/iframeSetup';
 import { HighlightAllOccurrencesOfString } from '../utils/iframeTools/highlight';
+import { hasContentBelow, observeContentBelow, showAllContent } from '../utils/iframeTools/fixHeight';
 
  
 
@@ -52,6 +53,9 @@ export const ContentItem = forwardRef<ContentItemRef, ContentItemProps>(({
   const [url, setUrl] = useState<string>('');
   const containerRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [contentBelow, setContentBelow] = useState(false);
+  const stopObserving = useRef<() => void>(() => {});
+  useEffect(() => () => stopObserving.current(), []);
   const defaultHeight = 120;
   
   // Calculate URL and keyLabel from mdxIndex
@@ -73,6 +77,10 @@ export const ContentItem = forwardRef<ContentItemRef, ContentItemProps>(({
       entryNo,
       highlight
     );
+    stopObserving.current();
+    delete iframe.dataset.minHeight;
+    delete iframe.dataset.followsFrame;
+    stopObserving.current = observeContentBelow(iframe, () => setContentBelow(hasContentBelow(iframe)));
   }, [highlight, profileId, entryNo]);
 
   // Generate URL when component mounts or mdxIndex changes
@@ -113,11 +121,8 @@ export const ContentItem = forwardRef<ContentItemRef, ContentItemProps>(({
     };
   }, [defaultHeight]);
 
-  // Function to increase iframe height by 100px
   const handleExpandClick = () => {
-    const currentHeight = contentHeight;
-    const newHeight = currentHeight + 100;
-    setContentHeight(newHeight);
+    if (iframeRef.current) showAllContent(iframeRef.current);
   };
 
   // Expose methods to parent through ref
@@ -240,8 +245,8 @@ export const ContentItem = forwardRef<ContentItemRef, ContentItemProps>(({
           </div>
         )}
 
-      {/* Expansion indicator at bottom border */}
-      {content && (
+      {/* Only when part of the entry is hidden below the bottom border */}
+      {content && contentBelow && (
         <div style={{
           position: 'absolute',
           bottom: '-12px',
@@ -253,7 +258,7 @@ export const ContentItem = forwardRef<ContentItemRef, ContentItemProps>(({
             onClick={handleExpandClick}
             fill="solid"
             size="small"
-            title={t('Expand content (increase height by 100px)')}
+            title={t('Show the rest of the entry')}
             style={{
               '--padding-start': '4px',
               '--padding-end': '4px',

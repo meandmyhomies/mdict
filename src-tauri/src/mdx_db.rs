@@ -125,6 +125,18 @@ impl MdxDb {
         Ok(mdx_indexes)
     }
     
+    /// Size of an entry's content in bytes. A short one may be a link (@@@LINK=) to another entry:
+    /// then it is the size of what is shown.
+    pub fn get_entry_size(&mut self, entry_no: EntryNo) -> Result<u64> {
+        const MAX_LINK_SIZE: u64 = 1024;
+        let size = self.mdx_reader.content_db.get_content_length(entry_no)?;
+        if size > MAX_LINK_SIZE {
+            return Ok(size);
+        }
+        let key_index = self.mdx_reader.get_index(entry_no)?;
+        Ok(self.mdx_reader.get_html(&key_index)?.len() as u64)
+    }
+
     //Get the contents of the entry
     pub fn get_html(&mut self, entry: &MdxIndex, base_url:&str)->Result<String> {
         let key_index: KeyIndex = entry.key_index.clone().into();

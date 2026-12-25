@@ -95,6 +95,7 @@ function App() {
 
   // Subscribe to theme settings from store
   const themePreset = useSettingsStore((state) => state.themePreset);
+  const showNavLabels = useSettingsStore((state) => state.showNavLabels);
   const themeMode = useSettingsStore((state) => state.themeMode);// const location = useLocation();
 
   // Get effective theme preset (resolves 'auto' to actual platform)
@@ -255,7 +256,7 @@ function App() {
   return (
     <IonApp>
       <IonReactRouter>
-        <IonTabs>
+        <IonTabs className={showNavLabels ? 'nav-labels' : undefined}>
           {/* Main Content */}
           <IonRouterOutlet>
             <Route 
@@ -306,6 +307,8 @@ function App() {
                 key={item.id}
                 tab={item.id}
                 href={item.path}
+                {...{ title: t(item.titleKey) }}
+                aria-label={t(item.titleKey)}
               >
                 <IonIcon icon={item.icon} />
                 <IonLabel>{t(item.titleKey)}</IonLabel>

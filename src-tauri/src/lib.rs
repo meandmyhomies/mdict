@@ -81,6 +81,7 @@ macro_rules! generate_all_commands_handler {
             search_fulltext_search,
             search_get_result_key_list,
             search_get_group_indexes,
+            search_get_entry_sizes,
             // History commands
             history_add_to_history,
             history_get_all_history,

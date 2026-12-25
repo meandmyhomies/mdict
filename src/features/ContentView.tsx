@@ -27,6 +27,9 @@ import { EntriesView } from '../components/EntriesView';
 import { TabContainer, TabItem, TabContentRenderer } from '../components/TabContainer';
 import ProfileListMenu from '../components/ProfileListMenu';
 import { useSearchStore } from '../store/useSearchStore';
+import { useSettingsStore } from '../store/useSettingsStore';
+import { getEntrySizes } from '../api/search';
+import { DictInfo, getDictPath, sortGroups } from '../utils/dictSort';
 
 /**
  * ContentView - Combined Component
@@ -64,7 +67,10 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
   const tabContainerRef = useRef<any>(null);
   
   // State
-  const [currentMdxGroupIndexes, setCurrentMdxGroupIndexes] = useState<MdxGroupIndex[]>([]);
+  // groups: source, sorted; sizes: only when sorted by size
+  const [shown, setShown] = useState<{ source: MdxGroupIndex[]; groups: MdxGroupIndex[]; sizes?: Map<number, number> }>({ source: [], groups: [] });
+  const currentMdxGroupIndexes = shown.groups;
+  const dictSort = useSettingsStore((state) => state.dictSort);
   const [activeTabId, setActiveTabId] = useState('');
   const [profileMenuAnchorEl, setProfileMenuAnchorEl] = useState<HTMLElement | null>(null);
   const [inPageSearchTerm, setInPageSearchTerm] = useState('');
@@ -88,12 +94,12 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
   
   // Control button visibility based on content availability
   useEffect(() => {
-    if (currentMdxGroupIndexes.length > 0) {
+    if (shown.source.length > 0) {
       setShowFavoriteButton(true);
       
       // Check if current entry is favorited
-      if (dbProfile && currentMdxGroupIndexes[0]?.indexes[0]) {
-        const keyword = currentMdxGroupIndexes[0].indexes[0].key;
+      if (dbProfile && shown.source[0]?.indexes[0]) {
+        const keyword = shown.source[0].indexes[0].key;
         const profileId = dbProfile.profileId;
         const favorited = checkIsFavorited(keyword, profileId);
         setIsFavorited(favorited);
@@ -101,20 +107,62 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
     } else {
       setShowFavoriteButton(false);
     }
-  }, [currentMdxGroupIndexes, dbProfile, checkIsFavorited]);
+  }, [shown.source, dbProfile, checkIsFavorited]);
   
-  // Process input props and create grouped indexes
-  useEffect(() => {
-    if (mdxGroupIndexes && mdxGroupIndexes.length > 0) {
-      setCurrentMdxGroupIndexes(mdxGroupIndexes);
-    } else {
-      setCurrentMdxGroupIndexes([]);
+  // Helper function to get title for a profile
+  const getProfile = useCallback((profileId: number): MdxProfile | undefined => {
+    if (dbProfile) {
+      if (dbProfile.profileId === profileId) {
+        return dbProfile;
+      } else if (dbProfile.profiles) {
+        return dbProfile.profiles.find((p: MdxProfile) => p.profileId === profileId);
+      }
     }
-  }, [mdxGroupIndexes]);
+    return undefined;
+  }, [dbProfile]);
 
-  // Handle target parameters after content is displayed
+  const getDictInfo = useCallback((group: MdxGroupIndex, sizes?: Map<number, number>): DictInfo => {
+    const profile = getProfile(group.profile_id);
+    const fileName = profile?.title ?? '';
+    return {
+      title: headerTitles[group.profile_id] ?? fileName,
+      fileName,
+      path: getDictPath(profile),
+      entry: group.indexes[0]?.key ?? '',
+      size: sizes?.get(group.profile_id),
+    };
+  }, [getProfile, headerTitles]);
+
+  // Sort the dictionaries of the entry. They are only shown once sorted, so that the first one is
+  // the right one from the start.
   useEffect(() => {
-    if (currentMdxGroupIndexes.length === 0) return;
+    const source = mdxGroupIndexes ?? [];
+    const show = (sizes?: Map<number, number>) =>
+      setShown({ source, sizes, groups: sortGroups(source, dictSort, (group) => getDictInfo(group, sizes)) });
+    if (dictSort.by !== 'size' || source.length < 2) {
+      show();
+      return;
+    }
+    let current = true;
+    const indexes = source.flatMap((group) => group.indexes);
+    getEntrySizes(indexes).catch((error) => {
+      console.error('Failed to get the entry sizes:', error);
+      return [] as number[];
+    }).then((list) => {
+      if (!current) return;
+      const sizes = new Map<number, number>();
+      indexes.forEach((index, i) => sizes.set(index.profile_id, (sizes.get(index.profile_id) ?? 0) + (list[i] ?? 0)));
+      show(sizes);
+    });
+    return () => { current = false; };
+  }, [mdxGroupIndexes, dictSort, getDictInfo]);
+
+  // Handle target parameters after content is displayed, but not again when it is only sorted anew
+  const handledTarget = useRef<{ source?: MdxGroupIndex[]; targetInfo?: TargetInfo }>({});
+  useEffect(() => {
+    if (currentMdxGroupIndexes.length === 0 || shown.source !== mdxGroupIndexes) return;
+    if (handledTarget.current.source === shown.source && handledTarget.current.targetInfo === targetInfo) return;
+    handledTarget.current = { source: shown.source, targetInfo };
 
     if (targetInfo.profile_id !== INVALID_PROFILE_ID) {
       const targetTabId = targetInfo.profile_id.toString();
@@ -140,7 +188,7 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
         }, 100);
       }
     }
-  }, [currentMdxGroupIndexes, targetInfo]);
+  }, [shown, mdxGroupIndexes, targetInfo]);
 
   useEffect(() => {
     let tabId = tabContainerRef.current?.getActiveTab()?.id;
@@ -246,32 +294,20 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
   }, [updateMatchNavigationStates]);
 
   const handleFavoriteToggle = useCallback(async () => {
-    if (currentMdxGroupIndexes.length > 0 && dbProfile) {
-      const firstEntry = currentMdxGroupIndexes[0].indexes[0];
+    if (shown.source.length > 0 && dbProfile) {
+      const firstEntry = shown.source[0].indexes[0];
       const keyword = firstEntry.key;
       const profileId = dbProfile.profileId;
       const profileName = dbProfile.title;      
       
       try {
-        const added = await toggleFavorite(keyword, currentMdxGroupIndexes, profileId, profileName);
+        const added = await toggleFavorite(keyword, shown.source, profileId, profileName);
         setIsFavorited(added ?? false);
       } catch (error) {
         console.error('Failed to toggle favorite:', error);
       }
     }
-  }, [currentMdxGroupIndexes, dbProfile, toggleFavorite]);
-
-  // Helper function to get title for a profile
-  const getProfile = useCallback((profileId: number): MdxProfile | undefined => {
-    if (dbProfile) {
-      if (dbProfile.profileId === profileId) {
-        return dbProfile;
-      } else if (dbProfile.profiles) {
-        return dbProfile.profiles.find((p: MdxProfile) => p.profileId === profileId);
-      }
-    }
-    return undefined;
-  }, [dbProfile]);
+  }, [shown.source, dbProfile, toggleFavorite]);
 
   // Title of the dictionary shown: the one written in it, else the name of its file
   const dictFileName = getProfile(Number(activeTabId))?.title ?? '';
@@ -281,16 +317,19 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
   const tabs = useMemo(() => {
     return currentMdxGroupIndexes.map(group => {
       const profile = getProfile(group.profile_id);
-      const title = profile?.title ?? '';
+      const { title, fileName } = getDictInfo(group);
+      const label = dictSort.by === 'title' ? title : fileName;
       return {
         id: group.profile_id.toString(),
-        title: title,
-        tooltip: title.length > 15 ? title : undefined,
+        title: label,
+        tooltip: title === fileName ? title : `${title}\n${fileName}.mdx`,
         icon_url: profile ? getIconUrl(profile.profileId) : undefined,
         data: group
       };
     });
-  }, [currentMdxGroupIndexes, getProfile]);
+  }, [currentMdxGroupIndexes, getProfile, getDictInfo, dictSort.by]);
+
+  const dictPosition = Math.max(0, currentMdxGroupIndexes.findIndex((group) => group.profile_id.toString() === activeTabId)) + 1;
 
   // Create profiles array for ProfileListMenu
   const profiles: MdxProfile[] = useMemo(() => {
@@ -470,6 +509,21 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
                 >
                   <IonIcon slot="icon-only" icon={libraryOutline} />
                 </IonButton>
+                <span
+                  data-testid="dictionary-position"
+                  title={t('Position among the dictionaries that have this entry')}
+                  style={{
+                    // Wide enough for the last one, so that the arrows do not move
+                    minWidth: `${2 * String(profiles.length).length + 1}ch`,
+                    textAlign: 'center',
+                    whiteSpace: 'nowrap',
+                    fontSize: '13px',
+                    fontVariantNumeric: 'tabular-nums',
+                    color: 'var(--ion-color-medium)',
+                  }}
+                >
+                  {dictPosition}/{profiles.length}
+                </span>
                 <IonButton
                   fill="clear"
                   size="small"
@@ -484,6 +538,7 @@ export const ContentView = forwardRef<ContentViewRef, ContentViewProps>(({
             {/* Profile Menu */}
             <ProfileListMenu
               profiles={profiles}
+              infos={currentMdxGroupIndexes.map((group) => getDictInfo(group, shown.sizes))}
               activeProfileId={getActiveTabId() ? parseInt(getActiveTabId()!) : 0}
               onProfileSelect={(profileId) => {
                 if (tabContainerRef.current) {

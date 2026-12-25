@@ -84,6 +84,16 @@ pub async fn search_get_result_key_list(start_index_no: i64, max_count: usize) -
     with_write_access(|app| app.get_result_key_list(start_index_no, max_count)).into_string_result()
 }
 
+/// Get the sizes in bytes of entries given as (profile_id, entry_no)
+#[command]
+pub async fn search_get_entry_sizes(entries: Vec<(i32, i64)>) -> std::result::Result<Vec<u64>, String> {
+    // One short lock per entry: on a network drive all of them may take a while
+    entries.into_iter()
+        .map(|(profile_id, entry_no)| with_write_access(|app| Ok(app.get_entry_size(profile_id, entry_no))))
+        .collect::<mdx::Result<Vec<u64>>>()
+        .into_string_result()
+}
+
 /// Get group indexes for a given index number
 #[command]
 pub async fn search_get_group_indexes(index_no: usize) -> std::result::Result<serde_json::Value, String> {

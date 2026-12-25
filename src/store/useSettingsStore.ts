@@ -39,10 +39,21 @@ interface ViewSettings {
   appearanceMode: string;
 }
 
+/** Order of the dictionaries that have an entry; 'library' is their order in the library */
+export type DictSortKey = 'library' | 'title' | 'fileName' | 'path' | 'size' | 'entry';
+export interface DictSort {
+  by: DictSortKey;
+  descending: boolean;
+}
+
 interface SettingsState {
   // Theme settings (local only, not from backend)
   themePreset: ThemePreset;
   themeMode: ThemeMode;
+
+  // Local only: names under the icons of the side bar, order of the dictionaries of an entry
+  showNavLabels: boolean;
+  dictSort: DictSort;
   
   // Global settings
   globalSettings: GlobalSettings;
@@ -60,6 +71,8 @@ interface SettingsState {
   // Actions - Theme (local only)
   setThemePreset: (preset: ThemePreset) => void;
   setThemeMode: (mode: ThemeMode) => void;
+  setShowNavLabels: (show: boolean) => void;
+  setDictSort: (sort: DictSort) => void;
   
   // Actions - Global Settings
   setAppOwner: (email: string) => Promise<void>;
@@ -92,6 +105,8 @@ export const useSettingsStore = create<SettingsState>()(
           // Initial state
           themePreset: 'auto',
           themeMode: 'auto',
+          showNavLabels: false,
+          dictSort: { by: 'library', descending: false },
           globalSettings: {
             appOwner: '',
             extraLibSearchPaths: [],
@@ -126,6 +141,14 @@ export const useSettingsStore = create<SettingsState>()(
 
           setThemeMode: (mode: ThemeMode) => {
             set({ themeMode: mode });
+          },
+
+          setShowNavLabels: (show: boolean) => {
+            set({ showNavLabels: show });
+          },
+
+          setDictSort: (sort: DictSort) => {
+            set({ dictSort: sort });
           },
 
           // ============ Global Settings Actions ============
@@ -269,6 +292,8 @@ export const useSettingsStore = create<SettingsState>()(
         partialize: (state) => ({
           themePreset: state.themePreset,
           themeMode: state.themeMode,
+          showNavLabels: state.showNavLabels,
+          dictSort: state.dictSort,
         }),
       }
     ),

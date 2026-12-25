@@ -82,6 +82,13 @@ export const getGroupIndexes = async (indexNo: number): Promise<MdxGroupIndex[]>
 };
 
 /**
+ * Get the sizes of entries in bytes
+ */
+export const getEntrySizes = async (indexes: MdxIndex[]): Promise<number[]> => {
+  return await invoke('search_get_entry_sizes', { entries: indexes.map((i) => [i.profile_id, i.entry_no]) });
+};
+
+/**
  * Generate URL for an MdxIndex
  */
 export const getUrlForIndex = async (mdxIndex: MdxIndex): Promise<string> => {

@@ -58,6 +58,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   // ============ Handlers ============
 
+  const showNavLabels = useSettingsStore((state) => state.showNavLabels);
+  const setShowNavLabels = useSettingsStore((state) => state.setShowNavLabels);
+
   const handleEmailClick = async () => {
     try {
       const email = await textInputDialog({
@@ -242,6 +245,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     {t('English')}
                   </IonSelectOption>
                 </IonSelect>
+              </IonItem>
+
+              {/* Names under the icons of the side bar */}
+              <IonItem>
+                <IonLabel>
+                  <h2>{t('Side Bar Names')}</h2>
+                  <p>{t('Show the names under the icons of the side bar')}</p>
+                </IonLabel>
+                <IonToggle
+                  checked={showNavLabels}
+                  onIonChange={(e) => setShowNavLabels(e.detail.checked)}
+                  slot="end"
+                />
               </IonItem>
 
               {/* AppearanceMode */}

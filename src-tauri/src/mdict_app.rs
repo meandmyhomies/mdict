@@ -597,6 +597,16 @@ impl MdictApp {
     }
 
 
+    /// Size of an entry in an open dictionary, 0 if it cannot be read
+    pub fn get_entry_size(&mut self, profile_id: ProfileId, entry_no: i64) -> u64 {
+        let db = match &mut self.main_db {
+            Some(DbType::MdxDb(db)) if db.profile.profile_id == profile_id => Some(db),
+            Some(DbType::MdxDbGroup(group)) => group.mdx_dbs.get_mut(&profile_id),
+            _ => None,
+        };
+        db.and_then(|db| guarded(|| db.get_entry_size(entry_no)).ok()).unwrap_or(0)
+    }
+
     /// The titles written in the open dictionaries, without those that have none
     pub fn get_header_titles(&self) -> HashMap<ProfileId, String> {
         let dbs: Vec<&MdxDb> = match &self.main_db {
